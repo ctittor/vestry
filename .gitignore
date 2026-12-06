@@ -15,3 +15,4 @@ playwright-report/
 *.key
 church-records.code-workspace
 /DUMMY_LOGIN_CREDENTIALS.md
+/Claude outputs/
