@@ -168,6 +168,10 @@ router.get("/alerts", async (req, res) => {
   if (!req.user.tenant_id || !allowed(req.user, "members.view"))
     fail(403, "Select an authorised parish first.");
   const page = z.coerce.number().int().min(1).default(1).parse(req.query.page);
+  // Unit presidents see alerts only for households and members of their own unit (visible through RLS).
+  const unitFilter = req.user.unit_id
+    ? "((a.resource='household' AND EXISTS(SELECT 1 FROM households h WHERE h.id::text=a.resource_id)) OR (a.resource='person' AND EXISTS(SELECT 1 FROM persons p WHERE p.id::text=a.resource_id)))"
+    : "true";
   res.json(
     await scoped(req.user.tenant_id, async (db) => ({
       items: (
@@ -177,12 +181,13 @@ router.get("/alerts", async (req, res) => {
     (SELECT count(*)::int FROM mail_outbox m WHERE m.alert_id=a.id AND m.sent_at IS NOT NULL) AS delivered_count,
     (SELECT count(*)::int FROM mail_outbox m WHERE m.alert_id=a.id AND m.sent_at IS NULL AND m.attempts>=5) AS failed_count
     FROM change_alerts a JOIN users u ON u.id=a.actor_id LEFT JOIN alert_reads r ON r.alert_id=a.id AND r.user_id=$1
+    WHERE ${unitFilter}
     ORDER BY a.created_at DESC,a.id LIMIT 25 OFFSET $2`,
           [req.user.id, (page - 1) * 25],
         )
       ).rows,
       total: Number(
-        (await db.query("SELECT count(*) FROM change_alerts")).rows[0].count,
+        (await db.query(`SELECT count(*) FROM change_alerts a WHERE ${unitFilter}`)).rows[0].count,
       ),
       page,
       limit: 25,

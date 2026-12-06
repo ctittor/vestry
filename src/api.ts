@@ -1,3 +1,4 @@
+import { trackRequest } from "./motion";
 export let csrf = "";
 let parishId = "";
 let changeReason = "";
@@ -14,7 +15,7 @@ export function setCsrf(v: string) {
 }
 export async function api(path: string, options: RequestInit = {}) {
   const form = options.body instanceof FormData;
-  const res = await fetch("/api/v1" + path, {
+  const res = await trackRequest(fetch("/api/v1" + path, {
     credentials: "same-origin",
     ...options,
     headers: {
@@ -24,7 +25,7 @@ export async function api(path: string, options: RequestInit = {}) {
       ...(changeReason ? { "X-Change-Reason": changeReason } : {}),
       ...options.headers,
     },
-  });
+  }));
   if (!res.ok) {
     if (res.status === 401 && typeof window !== "undefined")
       window.dispatchEvent(new Event("vestry-session-expired"));

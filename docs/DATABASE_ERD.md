@@ -35,5 +35,21 @@ erDiagram
  entries ||--o{ certificate_issues : certifies
  tenants ||--o{ audit_events : logs
  users ||--o{ account_tokens : invites_resets
+ tenants ||--o{ parish_clergy : served_by
+ parish_clergy ||--o{ entries : officiates
+ tenants ||--o{ parish_calendar_events : schedules
+ parish_clergy ||--o{ parish_calendar_events : celebrates
+ parish_units ||--o{ users : unit_president
+ tenants ||--o{ catechism_years : runs
+ catechism_years ||--o{ catechism_classes : contains
+ catechism_classes ||--o{ catechism_class_teachers : taught_by
+ catechism_teachers ||--o{ catechism_class_teachers : assigned
+ catechism_students ||--o{ catechism_enrollments : enrolled
+ catechism_classes ||--o{ catechism_enrollments : roster
+ catechism_exams ||--o{ catechism_marks : scores
+ catechism_enrollments ||--o{ catechism_marks : results
+ catechism_enrollments ||--o{ catechism_attendance : attends
+ persons |o--o{ catechism_students : member_link
+ persons |o--o{ catechism_teachers : member_link
 ```
 All record-to-record tenant foreign keys include tenant_id. Actor foreign keys reference globally unique users, allowing central administrators to remain accountable in parish audit/history. RLS is forced on tenant tables. sessions and account tokens are accessed only by identity services. Version and audit rows cannot be updated or deleted by the application role.

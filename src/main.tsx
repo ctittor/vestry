@@ -57,6 +57,13 @@ import {
   Sun,
   Layers,
   LoaderCircle,
+  CalendarDays,
+  GraduationCap,
+  UserRound,
+  UserPlus,
+  KeyRound,
+  LifeBuoy,
+  DatabaseZap,
 } from "lucide-react";
 import {
   api,
@@ -69,20 +76,76 @@ import {
   type Row,
 } from "./api";
 import "./styles.css";
+import "./theme.css";
+import "./motion.css";
+import { installMotion } from "./motion";
+import { accessModules } from "../shared/access";
+installMotion();
+// Feature modules load on demand to keep the first page fast.
+const lazyNamed = <T extends Record<string, any>, K extends keyof T>(
+  load: () => Promise<T>,
+  name: K,
+) => React.lazy<T[K]>(() => load().then((m) => ({ default: m[name] })));
+const Catechism = lazyNamed(() => import("./catechism"), "Catechism");
+const ParishCalendar = lazyNamed(() => import("./parish-life"), "ParishCalendar");
+const ParishClergy = lazyNamed(() => import("./parish-life"), "ParishClergy");
+const UnitHome = lazyNamed(() => import("./parish-life"), "UnitHome");
+const CalendarWidget = lazyNamed(() => import("./parish-life"), "CalendarWidget");
+const QuickFamilyEntry = lazyNamed(() => import("./parish-life"), "QuickFamilyEntry");
+const CertificateStudio = lazyNamed(() => import("./certificates"), "CertificateStudio");
+const TemplateGallery = lazyNamed(() => import("./certificates"), "TemplateGallery");
+const AccessControl = lazyNamed(() => import("./access-control"), "AccessControl");
+const ReportCenter = lazyNamed(() => import("./reports"), "ReportCenter");
+const DataManagement = lazyNamed(() => import("./data-reset"), "DataManagement");
+const HelpCenter = lazyNamed(() => import("./help"), "HelpCenter");
+export const roleLabels: Record<string, string> = {
+  platform_admin: "Super administrator",
+  archdiocese_admin: "Archdiocese administrator",
+  forane_admin: "Forane administrator",
+  admin: "Parish administrator",
+  priest: "Priest",
+  secretary: "Secretary",
+  clerk: "Record clerk",
+  archivist: "Archivist",
+  auditor: "Auditor",
+  unit_president: "Unit president",
+  catechism_head: "Catechism head teacher",
+  catechism_teacher: "Catechism teacher",
+};
+/** Register-specific label for the person who led the ceremony. */
+export const officiantLabel = (kind?: string) =>
+  ({
+    baptism: "Officiant (minister of baptism)",
+    confirmation: "Minister of confirmation (bishop / delegated priest)",
+    holy_communion: "Celebrant of First Holy Communion",
+    marriage: "Officiating priest (assisting witness)",
+    death: "Officiant of the funeral rites",
+    burial: "Officiant of the burial",
+    birth: "Priest / official recording the entry",
+  })[kind || ""] || "Officiant";
+import {
+  Ctx,
+  useApp,
+  fmt,
+  date,
+  Badge,
+  Button,
+  Empty,
+  ErrorBox,
+  useData,
+  Loading,
+  Modal,
+  Field,
+  Pagination,
+  SectionHeading,
+  clergyRoleLabels,
+  CountUp,
+} from "./ui";
 import {
   activityCategories,
   observationLabels,
   initialChecklist,
 } from "../shared/forane";
-type ContextType = {
-  session: Row;
-  refresh: () => void;
-  notify: (message: string) => void;
-  can: (p: string) => boolean;
-  navigate: (page: string) => void;
-};
-const Ctx = createContext<ContextType>(null!);
-const useApp = () => useContext(Ctx);
 const icons: Record<string, any> = {
   Overview: LayoutDashboard,
   Members: Users,
@@ -98,6 +161,11 @@ const icons: Record<string, any> = {
   Alerts: Bell,
   "Record management": Layers,
   "Forane activities": Clock,
+  "Unit home": House,
+  "Parish calendar": CalendarDays,
+  "Parish clergy": UserRound,
+  Catechism: GraduationCap,
+  "Learn Vestry": LifeBuoy,
 };
 const navGroups = [
   {
@@ -113,26 +181,26 @@ const navGroups = [
     ],
   },
   {
+    title: "PARISH LIFE",
+    items: [
+      ["Unit home", "unit.home"],
+      ["Parish calendar", "calendar.view"],
+      ["Parish clergy", "clergy.view"],
+      ["Catechism", "catechism.view"],
+    ],
+  },
+  {
     title: "MANAGEMENT",
     items: [
-      ["Reports", "reports.view"],
+      ["Reports", "reports.any"],
       ["Administration", "tenant.manage"],
       ["Audit history", "audit.view"],
       ["Alerts", "members.view"],
       ["Record management", "tenant.manage"],
-      ["Forane activities", "members.view"],
+      ["Forane activities", "staff.view"],
     ],
   },
 ];
-const fmt = (v: unknown) => Number(v || 0).toLocaleString("en-IN");
-const date = (v: string) =>
-  v
-    ? new Intl.DateTimeFormat("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(new Date(v))
-    : "Not recorded";
 function Brand({ small = false }: { small?: boolean }) {
   return (
     <div className={"brand " + (small ? "small" : "")}>
@@ -146,224 +214,20 @@ function Brand({ small = false }: { small?: boolean }) {
     </div>
   );
 }
-function Badge({ status, label }: { status: string; label?: string }) {
-  return (
-    <span className={"badge " + status}>
-      {label ||
-        (status === "submitted"
-          ? "Awaiting approval"
-          : status === "manual"
-            ? "Manual review"
-            : status === "reviewed"
-              ? "Ready to import"
-              : status.replaceAll("_", " "))}
-    </span>
-  );
-}
-function Button({
-  children,
-  className = "",
-  busy = false,
-  ...props
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { busy?: boolean }) {
-  return (
-    <button
-      className={"button " + className}
-      disabled={busy || props.disabled}
-      {...props}
-    >
-      {busy ? <LoaderCircle className="spin" size={17} /> : null}
-      {children}
-    </button>
-  );
-}
-function Empty({
-  title,
-  description,
-  icon: Icon = FolderOpen,
-  action,
-}: {
-  title: string;
-  description: string;
-  icon?: any;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="empty">
-      <Icon size={34} strokeWidth={1.3} />
-      <h3>{title}</h3>
-      <p>{description}</p>
-      {action}
-    </div>
-  );
-}
-function ErrorBox({ error }: { error: string }) {
-  return error ? (
-    <div className="error" role="alert">
-      <AlertCircle size={17} />
-      {error}
-    </div>
-  ) : null;
-}
-function useData(path: string | null, deps: unknown[] = [], pollMs = 0) {
-  const [data, setData] = useState<Row | null>(null),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true),
-    [tick, setTick] = useState(0);
+/** Thin gold progress bar shown while the API is working. */
+function RequestProgress() {
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!path) {
-      setData(null);
-      setLoading(false);
-      setError("");
-      return;
-    }
-    let live = true;
-    let pending = true;
-    setLoading(true);
-    setError("");
-    const load = () =>
-      api(path)
-        .then((d) => {
-          if (live) {
-            setError("");
-            setData(d);
-            pending = Boolean(
-              d.items?.some((item: Row) =>
-                ["queued", "processing"].includes(item.status),
-              ),
-            );
-          }
-        })
-        .catch((e) => {
-          if (live) setError(e.message);
-        })
-        .finally(() => {
-          if (live) setLoading(false);
-        });
-    void load();
-    const timer = pollMs
-      ? setInterval(() => {
-          if (live && pending && !document.hidden) void load();
-        }, pollMs)
-      : undefined;
-    return () => {
-      live = false;
-      if (timer) clearInterval(timer);
-    };
-  }, [path, tick, pollMs, ...deps]);
-  return { data, error, loading, reload: () => setTick((t) => t + 1) };
-}
-function Loading() {
-  return (
-    <div className="loading" role="status">
-      <LoaderCircle className="spin" /> Loading your workspace…
-    </div>
-  );
-}
-function Modal({
-  title,
-  subtitle,
-  children,
-  onClose,
-  wide = false,
-}: {
-  title: string;
-  subtitle?: string;
-  children: React.ReactNode;
-  onClose: () => void;
-  wide?: boolean;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
-    ref.current?.showModal();
-    return () => previous?.focus();
+    const h = (e: Event) => setBusy(Boolean((e as CustomEvent).detail));
+    window.addEventListener("vestry-busy", h);
+    return () => window.removeEventListener("vestry-busy", h);
   }, []);
-  return (
-    <dialog
-      aria-label={title}
-      ref={ref}
-      className={"modal " + (wide ? "wide" : "")}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-    >
-      <header>
-        <div>
-          <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
-        <button
-          className="icon-button"
-          aria-label="Close dialog"
-          onClick={onClose}
-        >
-          <X size={22} />
-        </button>
-      </header>
-      {children}
-    </dialog>
-  );
+  return <div className={"request-progress" + (busy ? " busy" : "")} aria-hidden="true" />;
 }
-function Field({
-  label,
-  children,
-  hint,
-}: {
-  label: string;
-  children: React.ReactNode;
-  hint?: string;
-}) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
-      {hint && <small>{hint}</small>}
-    </label>
-  );
-}
-function Pagination({
-  data,
-  page,
-  setPage,
-}: {
-  data: Row | null;
-  page: number;
-  setPage: (v: number) => void;
-}) {
-  if (!data?.total) return null;
-  return (
-    <div className="pagination">
-      <span>
-        Showing {fmt((page - 1) * data.limit + 1)}–
-        {fmt(Math.min(page * data.limit, data.total))} of {fmt(data.total)}
-      </span>
-      <div>
-        <button
-          className="icon-button"
-          aria-label="Previous page"
-          disabled={page === 1}
-          onClick={() => setPage(page - 1)}
-        >
-          <ChevronLeft size={18} />
-        </button>
-        <span>Page {page}</span>
-        <button
-          className="icon-button"
-          aria-label="Next page"
-          disabled={page * data.limit >= data.total}
-          onClick={() => setPage(page + 1)}
-        >
-          <ChevronRight size={18} />
-        </button>
-      </div>
-    </div>
-  );
-}
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+};
 function App() {
   const [session, setSession] = useState<Row | null>(null),
     [initial, setInitial] = useState(true),
@@ -426,6 +290,11 @@ function App() {
     return () => document.removeEventListener("keydown", h);
   }, []);
   const navigate = (v: string) => {
+    if (session?.must_change_password && v !== "My account") {
+      setToast("Choose a new password in My account to unlock the workspace.");
+      setDrawer(false);
+      return;
+    }
     if (session?.mfa_required && v !== "My account") {
       setToast(
         "Complete authenticator setup in My account to unlock the workspace.",
@@ -453,11 +322,19 @@ function App() {
         }}
       />
     );
-  const can = (p: string) => session.user.permissions.includes(p),
+  const can = (p: string) =>
+      p === "unit.home"
+        ? Boolean(session.unit) && session.modules?.members !== false
+        : p === "reports.any"
+          ? ["reports.view", "members.view", "catechism.view", "members.export", "audit.view"].some((x) => session.user.permissions.includes(x))
+        : p === "staff.view"
+          ? session.user.permissions.includes("members.view") &&
+            !["unit_president", "catechism_head", "catechism_teacher"].includes(session.user.role)
+          : session.user.permissions.includes(p),
     platform = ["platform_admin", "archdiocese_admin", "forane_admin"].includes(
       session.user.role,
     ),
-    current = session.mfa_required
+    current = session.mfa_required || session.must_change_password
       ? "My account"
       : platform &&
           !session.tenant &&
@@ -468,14 +345,47 @@ function App() {
             "Forane dashboard",
             "Platform",
             "Church directory",
+            "Catechism",
+            "Certificate templates",
+            "Access control",
+            "Reports",
+            "Data management",
+            "Learn Vestry",
           ].includes(page)
         ? session.user.role === "forane_admin"
           ? "Forane dashboard"
           : "Platform"
-        : page;
+        : page === "Overview" && !session.user.permissions.includes("registers.view")
+          ? session.unit
+            ? "Unit home"
+            : session.user.permissions.includes("catechism.view")
+              ? "Catechism"
+              : "Parish calendar"
+          : page;
+  // Modules switched off by the archdiocese disappear from the navigation (the API refuses them too).
+  const moduleOn = (page: string) => {
+    // Reports are filtered report by report (each needs its own module), so the page itself stays visible.
+    if (page === "Reports") return true;
+    const m = accessModules.find((x) => x.pages.includes(page));
+    return !m || session.modules?.[m.key] !== false;
+  };
+  // Whether a page can be opened from this person's menu (used by the guide's "Open …" buttons).
+  const pageAvailable = (name: string) => {
+    if (["My account", "Church directory", "Learn Vestry"].includes(name)) return true;
+    if (platform && !session.tenant)
+      return (
+        ["Platform", "Reports", "Catechism", "Forane activities"].includes(name) ||
+        (name === "Foranes" && session.user.role !== "forane_admin") ||
+        (["Certificate templates", "Access control"].includes(name) && session.user.role !== "forane_admin") ||
+        (name === "Data management" && session.user.role === "platform_admin")
+      );
+    if (name === "Approvals") return can("registers.approve");
+    return navGroups.some((g) => g.items.some(([n, p]) => n === name && can(p) && moduleOn(n)));
+  };
   const ctx = { session, refresh, notify: setToast, can, navigate };
   return (
     <Ctx.Provider value={ctx}>
+      <RequestProgress />
       <a
         className="skip-link"
         href="#main"
@@ -570,6 +480,45 @@ function App() {
                 Forane activities
               </button>
             )}
+            {["platform_admin", "archdiocese_admin"].includes(session.user.role) && !session.tenant && (
+              <>
+                <button
+                  className={"nav-item " + (current === "Certificate templates" ? "active" : "")}
+                  onClick={() => navigate("Certificate templates")}
+                >
+                  <FileBadge size={19} />
+                  Certificate templates
+                </button>
+                <button
+                  className={"nav-item " + (current === "Access control" ? "active" : "")}
+                  onClick={() => navigate("Access control")}
+                >
+                  <KeyRound size={19} />
+                  Access control
+                </button>
+              </>
+            )}
+            {platform && !session.tenant && (
+              <button
+                className={"nav-item " + (current === "Catechism" ? "active" : "")}
+                onClick={() => navigate("Catechism")}
+              >
+                <GraduationCap size={19} />
+                Catechism overview
+              </button>
+            )}
+            {platform && !session.tenant && (
+              <button className={"nav-item " + (current === "Reports" ? "active" : "")} onClick={() => navigate("Reports")}>
+                <ChartNoAxesCombined size={19} />
+                Reports
+              </button>
+            )}
+            {session.user.role === "platform_admin" && !session.tenant && (
+              <button className={"nav-item " + (current === "Data management" ? "active" : "")} onClick={() => navigate("Data management")}>
+                <DatabaseZap size={19} />
+                Data management
+              </button>
+            )}
             <button
               className={
                 "nav-item " + (current === "Church directory" ? "active" : "")
@@ -580,11 +529,13 @@ function App() {
               Church directory
             </button>
             {(!platform || session.tenant) &&
-              navGroups.map((g) => (
+              navGroups
+                .filter((g) => g.items.some(([name, p]) => can(p) && moduleOn(name)))
+                .map((g) => (
                 <div className="nav-group" key={g.title}>
                   <p>{g.title}</p>
                   {g.items
-                    .filter(([, p]) => can(p))
+                    .filter(([name, p]) => can(p) && moduleOn(name))
                     .map(([name]) => {
                       const Icon = icons[name];
                       return (
@@ -608,6 +559,14 @@ function App() {
                     })}
                 </div>
               ))}
+            <button
+              className={"nav-item nav-help " + (current === "Learn Vestry" ? "active" : "")}
+              onClick={() => navigate("Learn Vestry")}
+              aria-current={current === "Learn Vestry" ? "page" : undefined}
+            >
+              <LifeBuoy size={19} />
+              <span>Learn Vestry</span>
+            </button>
           </nav>
           <div className="sidebar-bottom">
             <div className="preserve-note">
@@ -629,9 +588,8 @@ function App() {
               <span>
                 <strong>{session.user.name}</strong>
                 <small>
-                  {session.user.role === "admin"
-                    ? "Parish administrator"
-                    : session.user.role.replaceAll("_", " ")}
+                  {roleLabels[session.user.role] ||
+                    session.user.role.replaceAll("_", " ")}
                 </small>
               </span>
               <Settings size={16} />
@@ -678,6 +636,17 @@ function App() {
               />
             </div>
           </header>
+          {session.must_change_password && (
+            <div className="mfa-required-banner" role="alert">
+              <ShieldCheck size={20} />
+              <div>
+                <strong>Choose your own password to continue.</strong>
+                <p>
+                  Your password was set by an administrator. Change it below; the workspace unlocks as soon as it is saved.
+                </p>
+              </div>
+            </div>
+          )}
           {session.mfa_required && (
             <div className="mfa-required-banner" role="alert">
               <ShieldCheck size={20} />
@@ -699,7 +668,20 @@ function App() {
             key={current + (session.tenant?.id || "central")}
             className="page-enter"
           >
-            {current === "Overview" ? (
+            <React.Suspense fallback={<Loading />}>
+            {current === "Certificate templates" ? (
+              <TemplateGallery />
+            ) : current === "Access control" ? (
+              <AccessControl />
+            ) : current === "Unit home" && session.unit ? (
+              <UnitHome />
+            ) : current === "Parish calendar" ? (
+              <ParishCalendar />
+            ) : current === "Parish clergy" ? (
+              <ParishClergy />
+            ) : current === "Catechism" ? (
+              <Catechism />
+            ) : current === "Overview" ? (
               <Dashboard onEntry={setEntry} />
             ) : current === "Members" ? (
               <People />
@@ -715,9 +697,13 @@ function App() {
             ) : current === "Digitisation" ? (
               <Digitisation />
             ) : current === "Certificates" ? (
-              <Certificates />
+              <CertificateStudio />
             ) : current === "Reports" ? (
-              <Reports />
+              <ReportCenter />
+            ) : current === "Data management" ? (
+              <DataManagement />
+            ) : current === "Learn Vestry" ? (
+              <HelpCenter available={pageAvailable} />
             ) : current === "Administration" ? (
               <Administration />
             ) : current === "Audit history" ? (
@@ -750,6 +736,7 @@ function App() {
                 description="Choose an available module from the navigation."
               />
             )}
+            </React.Suspense>
           </main>
           <footer className="workspace-footer">
             <span>
@@ -799,8 +786,8 @@ function ChurchIllustration() {
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        <path d="M34 205h359M153 202V87l39-38 39 38v115M167 87h50M173 79l19-19 20 19M184 49V23h16v26M192 10v24m-9-16h18M136 203V121l-47 24v58m142-82 89 30v52M136 133l-49 25m146-25 91 31M87 145l-10 14h59m95-8 92 14 8 6M178 203v-46a14 14 0 0 1 28 0v46m-14-60v60M170 124h44m-34 0V99a12 12 0 0 1 24 0v25m-12-36v36m-12-15h24M102 181v-13a7 7 0 0 1 14 0v13zm146 4v-18a8 8 0 0 1 16 0v18zm32 0v-13a7 7 0 0 1 14 0v13zM161 203V89m62 114V89M58 204v-41m0 27c-30-4-27-31-11-35-9-22 21-31 27-11 15-3 25 20 7 29m277 31v-61m0 40c-25 0-30-25-17-34-9-20 16-34 29-18 15-2 25 22 10 31 10 13-2 24-18 23M41 205l7-6m-1 6 4-6m288 6 5-6m-5 6 1-9M176 207l-12 16m44-16 12 16M277 48h28m-14-9v18M80 79h14m-7-7v14" />
-        <path d="M329 85c4-7 11-7 15 0m-28-25c3-5 8-5 11 0M118 49c3-5 8-5 11 0" />
+        <path pathLength={1} className="draw-line" d="M34 205h359M153 202V87l39-38 39 38v115M167 87h50M173 79l19-19 20 19M184 49V23h16v26M192 10v24m-9-16h18M136 203V121l-47 24v58m142-82 89 30v52M136 133l-49 25m146-25 91 31M87 145l-10 14h59m95-8 92 14 8 6M178 203v-46a14 14 0 0 1 28 0v46m-14-60v60M170 124h44m-34 0V99a12 12 0 0 1 24 0v25m-12-36v36m-12-15h24M102 181v-13a7 7 0 0 1 14 0v13zm146 4v-18a8 8 0 0 1 16 0v18zm32 0v-13a7 7 0 0 1 14 0v13zM161 203V89m62 114V89M58 204v-41m0 27c-30-4-27-31-11-35-9-22 21-31 27-11 15-3 25 20 7 29m277 31v-61m0 40c-25 0-30-25-17-34-9-20 16-34 29-18 15-2 25 22 10 31 10 13-2 24-18 23M41 205l7-6m-1 6 4-6m288 6 5-6m-5 6 1-9M176 207l-12 16m44-16 12 16M277 48h28m-14-9v18M80 79h14m-7-7v14" />
+        <path pathLength={1} className="draw-line late" d="M329 85c4-7 11-7 15 0m-28-25c3-5 8-5 11 0M118 49c3-5 8-5 11 0" />
       </g>
       <circle
         cx="284"
@@ -828,7 +815,7 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
           <p className="eyebrow">YOUR PARISH, CONNECTED</p>
           <h1>A little care. A lasting legacy.</h1>
           <p>
-            Welcome back, {session.user.name.split(" ")[0]}. Here’s your parish
+            {greeting()}, {session.user.name.split(" ")[0]}. Here’s your parish
             at a glance.
           </p>
         </div>
@@ -843,6 +830,12 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
         </div>
       </div>
       <section className="hero-banner">
+        <span className="glow-orb" aria-hidden="true" />
+        <span className="sparkles" aria-hidden="true">
+          {Array.from({ length: 10 }, (_, i) => (
+            <i key={i} style={{ ["--i" as any]: i }} />
+          ))}
+        </span>
         <div>
           <span className="hero-kicker">
             <span /> THE RECORDS WE KEEP. THE STORIES WE CARRY.
@@ -923,7 +916,7 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
                 <s.icon size={20} />
               </span>
             </div>
-            <strong>{fmt(s.value)}</strong>
+            <strong><CountUp value={s.value} /></strong>
             <p>
               {s.detail}
               {s.page === "Approvals" && <ChevronRight size={15} />}
@@ -1002,7 +995,12 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
           </button>
         </section>
       </div>
-      <div className="dashboard-lower">
+      <div className="dashboard-lower calendar-row">
+        {can("calendar.view") && (
+          <React.Suspense fallback={<section className="panel"><Loading /></section>}>
+            <CalendarWidget />
+          </React.Suspense>
+        )}
         <section className="panel archive-panel">
           <div className="panel-heading">
             <div>
@@ -1123,6 +1121,7 @@ function EntryTable({
             <th>NAME & REFERENCE</th>
             <th>REGISTER</th>
             {!compact && <th>EVENT DATE</th>}
+            {!compact && <th>OFFICIANT</th>}
             <th>STATUS</th>
             <th>
               <span className="sr-only">Open</span>
@@ -1153,6 +1152,9 @@ function EntryTable({
                 </span>
               </td>
               {!compact && <td>{e.event_date || "Unknown"}</td>}
+              {!compact && (
+                <td className="officiant-cell">{e.minister || <span className="muted">Not recorded</span>}</td>
+              )}
               <td>
                 <Badge status={e.status} />
               </td>
@@ -1169,28 +1171,6 @@ function EntryTable({
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-function SectionHeading({
-  eyebrow,
-  title,
-  description,
-  action,
-}: {
-  eyebrow?: string;
-  title: string;
-  description: string;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="page-heading">
-      <div>
-        <p className="eyebrow">{eyebrow || "PARISH WORKSPACE"}</p>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action}
     </div>
   );
 }
@@ -1504,12 +1484,7 @@ function RecordFields({
             onChange={(e) => set("place", e.target.value)}
           />
         </Field>
-        <Field label="Minister / officiant">
-          <input
-            value={value.minister || ""}
-            onChange={(e) => set("minister", e.target.value)}
-          />
-        </Field>
+        <OfficiantFields value={value} setValue={setValue} kind={schema?.kind} />
         {schema?.fields.map((f: Row) => (
           <Field key={f.key} label={f.label + (f.required ? " *" : "")}>
             <input
@@ -1560,6 +1535,75 @@ function RecordFields({
           />
         </Field>
       </div>
+    </>
+  );
+}
+/** The priest or minister who led the ceremony: chosen from parish clergy or typed as recorded. */
+function OfficiantFields({
+  value,
+  setValue,
+  kind,
+}: {
+  value: Row;
+  setValue: (v: Row) => void;
+  kind?: string;
+}) {
+  const { data } = useData("/clergy");
+  const { session } = useApp();
+  const clergy: Row[] = data?.items || [];
+  const label = officiantLabel(kind);
+  return (
+    <>
+      <Field
+        label={label}
+        hint="Choose from the parish clergy, or type the name exactly as recorded for visiting or historical ministers."
+      >
+        <select
+          aria-label={label + " from parish clergy"}
+          value={value.officiant_id || ""}
+          onChange={(e) => {
+            const c = clergy.find((x) => x.id === e.target.value);
+            setValue({
+              ...value,
+              officiant_id: e.target.value || null,
+              minister: c ? `${c.title} ${c.name}`.trim() : value.officiant_id ? "" : value.minister,
+            });
+          }}
+        >
+          <option value="">Not in the parish clergy list / type below</option>
+          {["current", "former"].map((status) => (
+            <optgroup key={status} label={status === "current" ? "Currently serving" : "Former clergy"}>
+              {clergy
+                .filter((c) => c.status === status)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} {c.name} · {clergyRoleLabels[c.role]}
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+        </select>
+      </Field>
+      <Field label="Officiant name as recorded">
+        <input
+          value={value.minister || ""}
+          placeholder="Rev. Fr. …"
+          onChange={(e) => setValue({ ...value, minister: e.target.value })}
+        />
+      </Field>
+      <Field label="Officiant’s role in the ceremony">
+        <input
+          list="officiant-roles"
+          value={value.officiant_role || ""}
+          placeholder="Celebrant"
+          onChange={(e) => setValue({ ...value, officiant_role: e.target.value })}
+        />
+        <datalist id="officiant-roles">
+          {(session.value_lists?.officiant_roles || []).map((r: string) => (
+            <option key={r} value={r} />
+          ))}
+        </datalist>
+      </Field>
     </>
   );
 }
@@ -1697,7 +1741,16 @@ function EntryDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   ["Event date", e.event_date || "Unknown"],
                   ["Date precision", e.date_precision],
                   ["Place", e.place],
-                  ["Minister", e.minister],
+                  [
+                    officiantLabel(e.schema.kind),
+                    e.minister
+                      ? e.minister +
+                        (e.officiant_role ? ` · ${e.officiant_role}` : "") +
+                        (e.officiant
+                          ? ` · ${clergyRoleLabels[e.officiant.role] || ""}${e.officiant.status === "former" ? " (former)" : ""}`
+                          : "")
+                      : "",
+                  ],
                   ["Member reference", e.person.membership_no],
                   [
                     "Source page / row",
@@ -1753,7 +1806,16 @@ function EntryDetail({ id, onClose }: { id: string; onClose: () => void }) {
                       <Button
                         busy={busy}
                         className="primary"
-                        onClick={() => action("submitted")}
+                        onClick={() => {
+                          if (
+                            !e.minister &&
+                            !e.officiant_id &&
+                            ["baptism", "confirmation", "holy_communion", "marriage"].includes(e.schema.kind) &&
+                            !confirm("No officiant is recorded for this ceremony. Submit anyway?")
+                          )
+                            return;
+                          void action("submitted");
+                        }}
                       >
                         Submit for approval
                       </Button>
@@ -1797,6 +1859,8 @@ function EntryDetail({ id, onClose }: { id: string; onClose: () => void }) {
                           event_date: e.event_date,
                           place: e.place,
                           minister: e.minister,
+                          officiant_id: e.officiant_id,
+                          officiant_role: e.officiant_role,
                           fields: e.fields,
                         });
                       }}
@@ -1827,7 +1891,8 @@ function EntryDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 >
                   <h3>Proposed correction</h3>
                   <div className="form-grid">
-                    {["subject_name", "event_date", "place", "minister"].map(
+                    <OfficiantFields value={proposed} setValue={setProposed} kind={e.schema.kind} />
+                    {["subject_name", "event_date", "place"].map(
                       (key) => (
                         <Field key={key} label={key.replace("_", " ")}>
                           <input
@@ -2029,7 +2094,7 @@ function PersonForm({
     ),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    { can } = useApp();
+    { can, session } = useApp();
   const [householdQuery, setHouseholdQuery] = useState("");
   const { data } = useData(
     "/households?limit=100&q=" + encodeURIComponent(householdQuery),
@@ -2100,7 +2165,7 @@ function PersonForm({
             <div className="form-grid">
               {[
                 ["name", "Full / preferred name *"],
-                ["membership_no", "Membership number *"],
+                ["membership_no", "Membership number"],
                 ["local_name", "Name in local script"],
                 ["alternate_names", "Alternate / transliterated names"],
                 ["email", "Email"],
@@ -2111,13 +2176,40 @@ function PersonForm({
               ].map(([k, l]) => (
                 <Field key={k} label={l}>
                   <input
-                    required={k === "name" || k === "membership_no"}
+                    required={k === "name"}
+                    placeholder={
+                      k === "membership_no" && !initial
+                        ? "Leave blank to number automatically"
+                        : undefined
+                    }
                     type={k === "email" ? "email" : "text"}
                     value={value[k] || ""}
                     onChange={(e) => set(k, e.target.value)}
                   />
                 </Field>
               ))}
+              <Field label="Gender">
+                <select
+                  value={value.gender || ""}
+                  onChange={(e) => set("gender", e.target.value)}
+                >
+                  <option value="">Not recorded</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </Field>
+              <Field label="Relation to household head">
+                <input
+                  list="relation-options"
+                  value={value.relation_to_head || ""}
+                  onChange={(e) => set("relation_to_head", e.target.value)}
+                />
+                <datalist id="relation-options">
+                  {(session.value_lists?.relation_to_head || []).map((r: string) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              </Field>
               <Field label="Date precision">
                 <select
                   value={value.date_precision}
@@ -2381,6 +2473,7 @@ function HouseholdWorkspace() {
     error: unitError,
     reload: reloadUnits,
   } = useData("/units");
+  const [quick, setQuick] = useState(false);
   const refresh = () => {
     reload();
     reloadUnits();
@@ -2399,14 +2492,31 @@ function HouseholdWorkspace() {
               </Button>
             )}
             {can("members.create") && (
-              <Button className="primary" onClick={() => setCreate(true)}>
+              <Button className="secondary" onClick={() => setCreate(true)}>
                 <Plus size={17} />
                 Add household
+              </Button>
+            )}
+            {can("members.create") && (
+              <Button className="primary" onClick={() => setQuick(true)}>
+                <UserPlus size={17} />
+                Add family & members
               </Button>
             )}
           </div>
         }
       />
+      {quick && (
+        <React.Suspense fallback={null}>
+          <QuickFamilyEntry
+            onClose={() => setQuick(false)}
+            onSaved={() => {
+              setQuick(false);
+              refresh();
+            }}
+          />
+        </React.Suspense>
+      )}
       <StatusCounts summary={data?.summary} household />
       <section className="panel">
         <div className="list-toolbar">
@@ -3854,391 +3964,6 @@ function ReviewJob({ job, onClose }: { job: Row; onClose: () => void }) {
     </Modal>
   );
 }
-function Certificates() {
-  const { data, error, reload } = useData("/certificates"),
-    { data: templates, reload: reloadTemplates } = useData(
-      "/templates?limit=100",
-    ),
-    { data: entries } = useData("/entries?limit=100");
-  const [create, setCreate] = useState(false),
-    [templateForm, setTemplateForm] = useState(false),
-    [entry, setEntry] = useState(""),
-    [template, setTemplate] = useState(""),
-    [err, setErr] = useState(""),
-    [revoke, setRevoke] = useState<Row | null>(null),
-    [reason, setReason] = useState(""),
-    { can, notify } = useApp();
-  return (
-    <>
-      <SectionHeading
-        eyebrow="CERTIFICATES & EXTRACTS"
-        title="An official record. With care."
-        description="Issue church-approved documents from verified register entries."
-        action={
-          <div className="button-group">
-            {can("tenant.manage") && (
-              <Button
-                className="secondary"
-                onClick={() => setTemplateForm(true)}
-              >
-                Add approved template
-              </Button>
-            )}
-            <Button className="primary" onClick={() => setCreate(true)}>
-              <Plus size={17} />
-              Issue certificate
-            </Button>
-          </div>
-        }
-      />
-      <div className="notice">
-        <ShieldCheck size={19} />
-        Certificate wording requires church-authority approval. Church documents
-        do not replace civil birth or marriage certificates.
-      </div>
-      <ErrorBox error={error || err} />
-      <section className="panel">
-        {data?.items.length ? (
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>REFERENCE</th>
-                  <th>PERSON</th>
-                  <th>ISSUED</th>
-                  <th>STATUS</th>
-                  <th>DOCUMENT</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((c: Row) => (
-                  <tr key={c.id}>
-                    <td>{c.reference}</td>
-                    <td>{c.person_name}</td>
-                    <td>{date(c.created_at)}</td>
-                    <td>
-                      <Badge status={c.revoked_at ? "revoked" : "valid"} />
-                    </td>
-                    <td>
-                      <div className="button-group">
-                        <a
-                          className="text-button"
-                          href={
-                            "/api/v1/certificates/" +
-                            c.id +
-                            "/pdf?view=1" +
-                            parishQuery()
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <Download size={16} />
-                          PDF
-                        </a>
-                        {!c.revoked_at && (
-                          <button
-                            className="text-button danger-text"
-                            onClick={() => setRevoke(c)}
-                          >
-                            Revoke
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty
-            title="Official words, thoughtfully issued"
-            description="Add an authority-approved template, then issue a certificate from an approved entry."
-            icon={FileBadge}
-          />
-        )}
-      </section>
-      {create && (
-        <Modal title="Issue a certificate" onClose={() => setCreate(false)}>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await post("/certificates", {
-                  entry_id: entry,
-                  template_id: template,
-                });
-                setCreate(false);
-                reload();
-                notify("Certificate issued and recorded in the audit trail.");
-              } catch (e: any) {
-                setErr(e.message);
-              }
-            }}
-          >
-            <div className="modal-body">
-              <ErrorBox error={err} />
-              <Field label="Approved register entry">
-                <select
-                  required
-                  value={entry}
-                  onChange={(e) => setEntry(e.target.value)}
-                >
-                  <option value="">Choose an approved entry</option>
-                  {entries?.items
-                    .filter((e: Row) =>
-                      ["approved", "corrected"].includes(e.status),
-                    )
-                    .map((e: Row) => (
-                      <option key={e.id} value={e.id}>
-                        {e.person_name} · {e.entry_no}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Approved template">
-                <select
-                  required
-                  value={template}
-                  onChange={(e) => setTemplate(e.target.value)}
-                >
-                  <option value="">Choose a church-approved template</option>
-                  {templates?.items
-                    .filter((t: Row) => t.approved)
-                    .map((t: Row) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-            </div>
-            <div className="modal-actions">
-              <Button className="primary">Issue & record</Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-      {templateForm && (
-        <TemplateForm
-          onClose={() => setTemplateForm(false)}
-          onSaved={() => {
-            setTemplateForm(false);
-            reloadTemplates();
-          }}
-        />
-      )}
-      {revoke && (
-        <Modal
-          title="Revoke certificate"
-          subtitle={revoke.reference}
-          onClose={() => setRevoke(null)}
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await post("/certificates/" + revoke.id + "/revoke", {
-                  reason,
-                });
-                setRevoke(null);
-                reload();
-              } catch (e: any) {
-                setErr(e.message);
-              }
-            }}
-          >
-            <div className="modal-body">
-              <Field label="Reason *">
-                <textarea
-                  required
-                  minLength={5}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </Field>
-            </div>
-            <div className="modal-actions">
-              <Button className="primary">Confirm revocation</Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </>
-  );
-}
-function TemplateForm({
-  onClose,
-  onSaved,
-}: {
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [v, setV] = useState<Row>({ approved: false }),
-    [error, setError] = useState("");
-  return (
-    <Modal
-      title="Church-approved certificate template"
-      subtitle="Enter wording supplied by your church authority."
-      onClose={onClose}
-    >
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await post("/templates", v);
-            onSaved();
-          } catch (e: any) {
-            setError(e.message);
-          }
-        }}
-      >
-        <div className="modal-body">
-          <ErrorBox error={error} />
-          <Field label="Template name">
-            <input
-              required
-              onChange={(e) => setV({ ...v, name: e.target.value })}
-            />
-          </Field>
-          <Field label="Authorised signatory">
-            <input
-              required
-              onChange={(e) => setV({ ...v, signatory: e.target.value })}
-            />
-          </Field>
-          <Field
-            label="Approved wording"
-            hint="Available placeholders: {{name}}, {{date}}, {{entry_no}}"
-          >
-            <textarea
-              required
-              minLength={20}
-              rows={7}
-              onChange={(e) => setV({ ...v, wording: e.target.value })}
-            />
-          </Field>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={v.approved}
-              onChange={(e) => setV({ ...v, approved: e.target.checked })}
-            />
-            I confirm that the church authority has approved this wording.
-          </label>
-          <label className="checkbox" style={{ marginTop: 18 }}>
-            <input
-              type="checkbox"
-              checked={v.include_annotations || false}
-              onChange={(e) =>
-                setV({ ...v, include_annotations: e.target.checked })
-              }
-            />
-            Include official annotations under the church authority’s approved
-            certificate policy.
-          </label>
-        </div>
-        <div className="modal-actions">
-          <Button className="primary">Save template</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-function Reports() {
-  const { data, error, loading } = useData("/reports"),
-    { can } = useApp();
-  const [purpose, setPurpose] = useState("");
-  return (
-    <>
-      <SectionHeading
-        eyebrow="REPORTS & INSIGHTS"
-        title="The bigger parish picture."
-        description="Clear, accountable reporting across your registers and archive."
-      />
-      <ErrorBox error={error} />
-      {loading ? (
-        <Loading />
-      ) : (
-        <div className="report-grid">
-          <section className="panel">
-            <div className="panel-heading">
-              <h2>Register coverage</h2>
-            </div>
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>REGISTER</th>
-                    <th>STATUS</th>
-                    <th>ENTRIES</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data?.entries.map((r: Row) => (
-                    <tr key={r.label + r.status}>
-                      <td>{r.label}</td>
-                      <td>
-                        <Badge status={r.status} />
-                      </td>
-                      <td>{fmt(r.count)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-          <section className="panel">
-            <div className="panel-heading">
-              <h2>Preservation report</h2>
-            </div>
-            <div className="report-volumes">
-              {data?.archive.map((a: Row) => (
-                <div key={a.title}>
-                  <BookOpen size={22} />
-                  <div>
-                    <strong>{a.title}</strong>
-                    <p>
-                      {a.condition} · {fmt(a.pages)} files ·{" "}
-                      {(a.bytes / 1024 / 1024).toFixed(2)} MB
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {can("members.export") && (
-              <div className="export-box">
-                <h3>Member directory export</h3>
-                <p>
-                  A CSV export contains personal data. Enter a purpose for the
-                  audit trail.
-                </p>
-                <input
-                  aria-label="Export purpose"
-                  placeholder="Purpose of export (required)"
-                  minLength={5}
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
-                />
-                {purpose.length >= 5 && (
-                  <a
-                    className="button secondary"
-                    href={
-                      "/api/v1/export?purpose=" + encodeURIComponent(purpose)
-                    }
-                  >
-                    <Download size={16} />
-                    Download CSV
-                  </a>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-    </>
-  );
-}
 function Audit() {
   const [q, setQ] = useState(""),
     [page, setPage] = useState(1);
@@ -4311,6 +4036,7 @@ function Administration() {
     [invite, setInvite] = useState(false),
     [message, setMessage] = useState(""),
     [permissionUser, setPermissionUser] = useState<Row | null>(null),
+    [unitFor, setUnitFor] = useState<Row | null>(null),
     [err, setErr] = useState(""),
     { notify, refresh, session } = useApp();
   useEffect(() => {
@@ -4474,6 +4200,10 @@ function Administration() {
                         value={u.role}
                         disabled={u.id === session.user.id}
                         onChange={async (e) => {
+                          if (e.target.value === "unit_president") {
+                            setUnitFor(u);
+                            return;
+                          }
                           try {
                             await patch("/users/" + u.id, {
                               role: e.target.value,
@@ -4487,17 +4217,17 @@ function Administration() {
                           }
                         }}
                       >
-                        {[
-                          "admin",
-                          "priest",
-                          "secretary",
-                          "clerk",
-                          "archivist",
-                          "auditor",
-                        ].map((r) => (
-                          <option key={r}>{r}</option>
+                        {staffRoleOptions.map((r) => (
+                          <option key={r} value={r}>
+                            {roleLabels[r]}
+                          </option>
                         ))}
                       </select>
+                      {u.role === "unit_president" && (
+                        <button className="text-button block" onClick={() => setUnitFor(u)}>
+                          Unit: {u.unit_name || "choose"}
+                        </button>
+                      )}
                     </td>
                     <td>
                       <Badge status={u.active ? "active" : "inactive"} />
@@ -4542,6 +4272,17 @@ function Administration() {
       )}
       {tab === "Organisation" && <Directory type="organisations" />}
       {tab === "Register schemas" && <SchemaManager />}
+      {unitFor && (
+        <UnitAssign
+          user={unitFor}
+          onClose={() => setUnitFor(null)}
+          onSaved={() => {
+            setUnitFor(null);
+            reloadUsers();
+            notify("Unit president updated; sessions revoked.");
+          }}
+        />
+      )}
       {permissionUser && (
         <PermissionEditor
           user={permissionUser}
@@ -4585,6 +4326,57 @@ function Administration() {
     </>
   );
 }
+const staffRoleOptions = [
+  "admin",
+  "priest",
+  "secretary",
+  "clerk",
+  "archivist",
+  "auditor",
+  "unit_president",
+  "catechism_head",
+  "catechism_teacher",
+];
+function UnitAssign({ user, onClose, onSaved }: { user: Row; onClose: () => void; onSaved: () => void }) {
+  const { data: units } = useData("/units");
+  const [unit, setUnit] = useState(user.unit_id || "");
+  const [err, setErr] = useState("");
+  return (
+    <Modal title={"Unit president: " + user.name} subtitle="Choose the unit this president leads. Existing sessions are revoked." onClose={onClose}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await patch("/users/" + user.id, { role: "unit_president", unit_id: unit, active: user.active, permissions: user.permissions });
+            onSaved();
+          } catch (e: any) {
+            setErr(e.message);
+          }
+        }}
+      >
+        <div className="modal-body">
+          <ErrorBox error={err} />
+          <Field label="Unit *">
+            <select required value={unit} onChange={(e) => setUnit(e.target.value)}>
+              <option value="">Choose a unit</option>
+              {units?.items.map((u: Row) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="modal-actions">
+          <Button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button className="primary">Save</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 function InviteForm({
   onClose,
   onSaved,
@@ -4594,6 +4386,8 @@ function InviteForm({
 }) {
   const [v, setV] = useState<Row>({ role: "clerk" }),
     [err, setErr] = useState("");
+  const { data: units } = useData("/units");
+  const { data: teachers } = useData(v.role === "catechism_teacher" ? "/catechism/teachers?status=active" : null);
   return (
     <Modal title="Invite a trusted colleague" onClose={onClose}>
       <form
@@ -4626,18 +4420,39 @@ function InviteForm({
               value={v.role}
               onChange={(e) => setV({ ...v, role: e.target.value })}
             >
-              {[
-                "admin",
-                "priest",
-                "secretary",
-                "clerk",
-                "archivist",
-                "auditor",
-              ].map((r) => (
-                <option key={r}>{r}</option>
+              {staffRoleOptions.map((r) => (
+                <option key={r} value={r}>
+                  {roleLabels[r]}
+                </option>
               ))}
             </select>
           </Field>
+          {v.role === "unit_president" && (
+            <Field label="Unit led by this president *" hint="Unit presidents can record households and members of this unit only. Sacraments stay with the parish office.">
+              <select required value={v.unit_id || ""} onChange={(e) => setV({ ...v, unit_id: e.target.value })}>
+                <option value="">Choose a unit</option>
+                {units?.items.map((u: Row) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {v.role === "catechism_teacher" && (
+            <Field label="Catechism teacher profile" hint="Links the login so the teacher sees only their own classes.">
+              <select value={v.catechism_teacher_id || ""} onChange={(e) => setV({ ...v, catechism_teacher_id: e.target.value || null })}>
+                <option value="">Link later</option>
+                {teachers?.items
+                  .filter((t: Row) => !t.has_login)
+                  .map((t: Row) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          )}
         </div>
         <div className="modal-actions">
           <Button className="primary">
@@ -4855,6 +4670,85 @@ function SchemaManager() {
     </section>
   );
 }
+/** Change your own password (required after an administrator reset). */
+function PasswordPanel() {
+  const { session, refresh, notify } = useApp();
+  const [v, setV] = useState({ current: "", next: "", confirm: "" });
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const strength = (() => {
+    const p = v.next;
+    let score = 0;
+    if (p.length >= 14) score++;
+    if (p.length >= 18) score++;
+    if (/[A-Z]/.test(p) && /[a-z]/.test(p)) score++;
+    if (/[0-9]/.test(p)) score++;
+    if (/[^A-Za-z0-9]/.test(p)) score++;
+    return p ? Math.min(4, score) : 0;
+  })();
+  const labels = ["Too weak", "Weak", "Fair", "Good", "Strong"];
+  return (
+    <section className={"panel password-panel" + (session.must_change_password ? " required" : "")}>
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">PASSWORD</p>
+          <h2>{session.must_change_password ? "Choose your own password" : "Change your password"}</h2>
+          <p>Use at least 14 characters, mixing letters with numbers or symbols. Other devices are signed out after the change.</p>
+        </div>
+      </div>
+      <form
+        className="panel-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setError("");
+          if (v.next !== v.confirm) return setError("The new passwords do not match.");
+          setBusy(true);
+          try {
+            await post("/auth/password", { current_password: v.current, new_password: v.next });
+            setV({ current: "", next: "", confirm: "" });
+            notify("Password changed. Other devices have been signed out.");
+            refresh();
+          } catch (err: any) {
+            setError(err.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <ErrorBox error={error} />
+        <div className="form-grid three">
+          <Field label={session.must_change_password ? "Temporary password" : "Current password"}>
+            <input type={show ? "text" : "password"} autoComplete="current-password" required value={v.current} onChange={(e) => setV({ ...v, current: e.target.value })} />
+          </Field>
+          <Field label="New password">
+            <input type={show ? "text" : "password"} autoComplete="new-password" required minLength={14} value={v.next} onChange={(e) => setV({ ...v, next: e.target.value })} />
+          </Field>
+          <Field label="Confirm new password">
+            <input type={show ? "text" : "password"} autoComplete="new-password" required minLength={14} value={v.confirm} onChange={(e) => setV({ ...v, confirm: e.target.value })} />
+          </Field>
+        </div>
+        <div className="password-meter" aria-live="polite">
+          <span className={"meter s" + strength}>
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <small>{v.next ? `Strength: ${labels[strength]}` : "Tip: a short sentence of four or more words is easy to remember and hard to guess."}</small>
+        </div>
+        <div className="button-group">
+          <label className="inline-check">
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show passwords
+          </label>
+          <Button busy={busy} className="primary">
+            <LockKeyhole size={16} /> Change password
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
 function Account() {
   const { session, refresh, notify } = useApp(),
     { data, reload } = useData("/auth/sessions");
@@ -4865,9 +4759,10 @@ function Account() {
     <>
       <SectionHeading
         title="Your workspace, securely."
-        description="Manage your authenticator and active sessions."
+        description="Change your password, manage your authenticator and review active sessions."
       />
       <ErrorBox error={error} />
+      <PasswordPanel />
       <div className="report-grid">
         <section className="panel settings-panel">
           <IdentityPhoto
@@ -7156,6 +7051,12 @@ function Login({ onLogin }: { onLogin: () => void }) {
   return (
     <div className="login-page">
       <section className="login-story">
+        <span className="glow-orb" aria-hidden="true" />
+        <span className="sparkles" aria-hidden="true">
+          {Array.from({ length: 14 }, (_, i) => (
+            <i key={i} style={{ ["--i" as any]: i }} />
+          ))}
+        </span>
         <Brand />
         <div>
           <span className="hero-kicker">

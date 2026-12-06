@@ -931,6 +931,9 @@ export function ChurchDirectory({
                   {[c.place, c.state].filter(Boolean).join(", ") ||
                     "Location not recorded"}
                 </p>
+                {c.kind === "parish" && c.parish_priest && (
+                  <p>Parish priest: {c.parish_priest}</p>
+                )}
                 <button
                   className="button secondary"
                   onClick={() =>
@@ -1011,6 +1014,11 @@ function ChurchDetails({
         <div>
           <span className="eyebrow">{church.kind}</span>
           <h2>{church.name}</h2>
+          {church.kind === "parish" && (
+            <p className="muted">
+              Parish priest: {church.parish_priest || "not recorded"}
+            </p>
+          )}
         </div>
         <button
           className="icon-button"

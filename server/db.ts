@@ -7,7 +7,10 @@ export const changeContext = new AsyncLocalStorage<{
   reason: string;
   central: boolean;
   officeRole?: string;
+  unitId?: string | null;
 }>();
+// Return SQL DATE values as plain YYYY-MM-DD strings so calendar days never shift with server time zones.
+pg.types.setTypeParser(1082, (value: string) => value);
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: process.env.VERCEL ? 3 : 15,
@@ -32,7 +35,11 @@ export async function scoped<T>(
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
-    await db.query("SELECT set_config('app.tenant_id',$1,true)", [tenantId]);
+    // Unit presidents carry a transaction-local unit scope enforced by restrictive RLS policies.
+    await db.query(
+      "SELECT set_config('app.tenant_id',$1,true),set_config('app.unit_id',$2,true)",
+      [tenantId, changeContext.getStore()?.unitId || ""],
+    );
     const value = await run(db);
     await db.query("COMMIT");
     return value;

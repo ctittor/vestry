@@ -1,10 +1,11 @@
 import { requireFileServices } from "./runtime.js";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile, rm, rmdir } from "node:fs/promises";
 import path from "node:path";
 import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 import net from "node:net";
 import { isCleanScanResponse } from "./security.js";
@@ -53,6 +54,16 @@ export async function getOriginal(key: string): Promise<Buffer> {
     return Buffer.from(await r.Body!.transformToByteArray());
   }
   return readFile(localPath(key));
+}
+/** Removes a stored original. Used only by the super administrator's data reset; missing files are ignored. */
+export async function deleteOriginal(key: string) {
+  if (process.env.STORAGE_DRIVER === "s3") {
+    await s3.send(new DeleteObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key }));
+    return;
+  }
+  const p = localPath(key);
+  await rm(p, { force: true });
+  await rmdir(path.dirname(p)).catch(() => undefined);
 }
 export async function scan(buffer: Buffer) {
   requireFileServices();

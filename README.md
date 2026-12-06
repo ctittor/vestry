@@ -39,4 +39,10 @@ This is a working core implementation, not an independently approved production 
 
 See [verification](docs/VERIFICATION.md), [deployment](docs/DEPLOYMENT.md), [backup and recovery](docs/BACKUP_AND_RECOVERY.md), [architecture](docs/ARCHITECTURE.md) and the role-specific guides in `docs/`.
 
+**New:** parish clergy, ceremony officiants, the parish calendar (feasts and Mass timings), unit-president logins and the catechism module are described in [parish life and catechism](docs/PARISH_LIFE_AND_CATECHISM.md). Apply migrations through 017. Extra local accounts: `unit@stmary.example`, `catechism@stmary.example`, `teacher@stmary.example`.
+
+**New:** archdiocese-wide certificate templates (7 certificates × 10 designs) with parish letterheads, the access control centre (modules, role permissions, value lists, register fields, accounts) and password change/reset are described in [certificates, access control and passwords](docs/CERTIFICATES_AND_ACCESS_CONTROL.md). Apply migrations through 018.
+
+**New:** Excel and PDF downloads for every report, super administrator data management (clear church content or catechism content independently), the in-app **Learn Vestry** guide and a [training presentation](docs/training/Vestry-Training-Guide.pptx) are described in [reports, data management and Learn Vestry](docs/REPORTS_AND_DATA_MANAGEMENT.md). Apply migrations through 019.
+
 Member demographic filters, church/building images and the account menu are explained in [the directory guide](docs/DIRECTORY_GUIDE.md).

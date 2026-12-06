@@ -5,6 +5,7 @@ import { z } from "zod";
 import { scoped, audit, type DB } from "./db.js";
 import { allowed, fileType } from "./security.js";
 import { scan } from "./storage.js";
+import { nextMembershipNo } from "./numbering.js";
 
 const router = Router();
 const uuid = z.string().uuid();
@@ -169,9 +170,103 @@ router.get("/households", async (req, res) => {
     }),
   );
 });
+router.post("/households/quick", async (req, res) => {
+  // One-step family entry: household plus every member, numbered automatically.
+  permit(req, "members.create");
+  const v = household
+    .extend({
+      submit: z.boolean().default(false),
+      members: z
+        .array(
+          z.object({
+            name,
+            relation_to_head: z.string().trim().max(80).default(""),
+            gender: z.enum(["", "male", "female"]).default(""),
+            birth_date: z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .nullable()
+              .optional(),
+            phone: optional,
+            email: z
+              .union([z.email(), z.literal("")])
+              .nullable()
+              .optional(),
+            local_name: optional,
+          }),
+        )
+        .min(1)
+        .max(30),
+    })
+    .parse(req.body);
+  if (req.user.unit_id) v.unit_id = req.user.unit_id;
+  if (v.submit && !v.unit_id)
+    fail(400, "Assign a parish unit before submitting this household.");
+  res.status(201).json(
+    await scoped(req.user.tenant_id, async (db) => {
+      await unit(db, v.unit_id);
+      const row = (
+        await db.query(
+          "INSERT INTO households(tenant_id,name,unit_id,address,contact,created_by,state,place,status,submitted_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
+          [
+            req.user.tenant_id,
+            v.name,
+            v.unit_id || null,
+            v.address,
+            v.contact,
+            req.user.id,
+            v.state,
+            v.place,
+            v.submit ? "submitted" : "draft",
+            v.submit ? req.user.id : null,
+          ],
+        )
+      ).rows[0];
+      const members = [];
+      for (const m of v.members) {
+        if (m.birth_date && Number.isNaN(Date.parse(m.birth_date)))
+          fail(400, `Birth date for ${m.name} is not valid.`);
+        const membershipNo = await nextMembershipNo(db);
+        members.push(
+          (
+            await db.query(
+              "INSERT INTO persons(tenant_id,name,local_name,membership_no,household_id,birth_date,date_precision,email,phone,address,state,place,gender,relation_to_head) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,name,membership_no",
+              [
+                req.user.tenant_id,
+                m.name,
+                m.local_name || null,
+                membershipNo,
+                row.id,
+                m.birth_date || null,
+                m.birth_date ? "exact" : "unknown",
+                m.email || null,
+                m.phone || null,
+                v.address,
+                v.state,
+                v.place,
+                m.gender,
+                m.relation_to_head,
+              ],
+            )
+          ).rows[0],
+        );
+      }
+      await log(db, req, "household.create", "household", row.id, {
+        quick_entry: true,
+        members: members.length,
+      });
+      if (v.submit)
+        await log(db, req, "household.submitted", "household", row.id, {
+          status: "submitted",
+        });
+      return { household: row, members };
+    }),
+  );
+});
 router.post("/households", async (req, res) => {
   permit(req, "members.create");
   const v = household.parse(req.body);
+  if (req.user.unit_id) v.unit_id = req.user.unit_id;
   res.status(201).json(
     await scoped(req.user.tenant_id, async (db) => {
       await unit(db, v.unit_id);
@@ -200,6 +295,7 @@ router.patch("/households/:id", async (req, res) => {
   const v = household
     .extend({ revision: z.number().int().positive() })
     .parse(req.body);
+  if (req.user.unit_id) v.unit_id = req.user.unit_id;
   res.json(
     await scoped(req.user.tenant_id, async (db) => {
       await unit(db, v.unit_id);

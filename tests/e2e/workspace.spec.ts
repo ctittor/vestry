@@ -63,7 +63,7 @@ test("Indian parish units, household counts, register years and optional member 
     .getByLabel("Full / preferred name *", { exact: true })
     .fill(memberName);
   await page
-    .getByLabel("Membership number *", { exact: true })
+    .getByLabel("Membership number", { exact: true })
     .fill("QA-" + suffix);
   await page
     .getByRole("combobox", { name: "Household", exact: true })

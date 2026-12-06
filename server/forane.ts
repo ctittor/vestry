@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { hash } from "@node-rs/argon2";
 import { audit, scoped, changeContext, type DB } from "./db.js";
-import { allowed, centralRole } from "./security.js";
+import { allowed, centralRole, scopedRole } from "./security.js";
 import { officeScoped, archdioceseRole, visibleParish } from "./hierarchy.js";
 import {
   activityCategories,
@@ -505,7 +505,7 @@ function publicActivity(a: any) {
   };
 }
 router.get("/forane-activities", async (req, res) => {
-  if (!centralRole(req.user.role) && !allowed(req.user, "members.view"))
+  if (!centralRole(req.user.role) && (!allowed(req.user, "members.view") || scopedRole(req.user.role)))
     fail(403, "Activity access required.");
   const page = z.coerce.number().int().min(1).default(1).parse(req.query.page),
     fid = req.query.forane_id ? uuid.parse(req.query.forane_id) : null;
@@ -561,7 +561,7 @@ router.get("/forane-activities", async (req, res) => {
   );
 });
 router.get("/forane-activities/:id", async (req, res) => {
-  if (!centralRole(req.user.role) && !allowed(req.user, "members.view"))
+  if (!centralRole(req.user.role) && (!allowed(req.user, "members.view") || scopedRole(req.user.role)))
     fail(403, "Activity access required.");
   res.json(
     await officeScoped(req.user, async (db) => {
@@ -765,7 +765,7 @@ router.patch("/forane-activities/:id/report", async (req, res) => {
   if (
     centralRole(req.user.role) ||
     !req.user.tenant_id ||
-    !allowed(req.user, "members.update")
+    (!allowed(req.user, "members.update") || scopedRole(req.user.role))
   )
     fail(403, "An authorised parish staff account must submit its own report.");
   const v = z

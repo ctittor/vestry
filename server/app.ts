@@ -22,10 +22,19 @@ import { existsSync } from "node:fs";
 import sharp from "sharp";
 import { deliverToken } from "./mail.js";
 import peopleRouter from "./people.js";
+import { nextMembershipNo } from "./numbering.js";
+import accessRouter from "./access.js";
+import dataResetRouter from "./data-reset.js";
+import reportsRouter from "./reports.js";
+import certificateRouter from "./certificates.js";
+import { drawCertificate } from "./certificate-pdf.js";
+import { moduleForPath, moduleEnabled, mergedValueLists, accessModules, type Policy } from "../shared/access.js";
 import parishRouter from "./parish.js";
 import { pool, scoped, audit, changeContext, type DB } from "./db.js";
 import archdioceseRouter from "./archdiocese.js";
 import foraneRouter from "./forane.js";
+import parishLifeRouter from "./parish-life.js";
+import catechismRouter from "./catechism.js";
 import { officeScoped, visibleParish } from "./hierarchy.js";
 import {
   roles,
@@ -58,6 +67,10 @@ type User = {
   mfa_enabled: boolean;
   archdiocese_id?: string;
   forane_id?: string;
+  unit_id?: string | null;
+  policy_grants?: string[];
+  policy_denials?: string[];
+  must_change_password?: boolean;
 };
 declare global {
   namespace Express {
@@ -87,7 +100,8 @@ const personSchema = z.object({
   name: text,
   local_name: optional,
   alternate_names: optional,
-  membership_no: text,
+  // Blank membership numbers are generated automatically (parish code + sequence).
+  membership_no: z.string().trim().max(300).default(""),
   household_id: uuid.nullable().optional(),
   birth_date: historicalDate,
   date_precision: z
@@ -104,6 +118,8 @@ const personSchema = z.object({
   status: z
     .enum(["active", "inactive", "deceased", "transferred"])
     .default("active"),
+  gender: z.enum(["", "male", "female"]).default(""),
+  relation_to_head: z.string().trim().max(80).default(""),
 });
 const entrySchema = z.object({
   schema_id: uuid,
@@ -116,6 +132,8 @@ const entrySchema = z.object({
     .default("unknown"),
   place: optional,
   minister: optional,
+  officiant_id: uuid.nullable().optional(),
+  officiant_role: z.string().trim().max(120).nullable().optional(),
   fields: z
     .record(
       z.string(),
@@ -188,6 +206,10 @@ app.use("/api/v1", (req, _res, next) => {
 const authLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  // The local browser suite signs in more than 20 times; never relaxed in production.
+  skip: () =>
+    process.env.NODE_ENV !== "production" &&
+    process.env.QA_RELAX_AUTH_LIMIT === "true",
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
@@ -390,7 +412,7 @@ api.use(async (req, res, next) => {
   const {
     rows: [s],
   } = await pool.query(
-    "SELECT u.id,u.tenant_id,u.archdiocese_id,u.forane_id,u.name,u.email,u.role,u.permissions,u.denied_permissions,u.mfa_enabled,s.csrf,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND s.expires_at>now() AND u.active=true",
+    "SELECT u.id,u.tenant_id,u.archdiocese_id,u.forane_id,u.unit_id,u.must_change_password,u.name,u.email,u.role,u.permissions,u.denied_permissions,u.mfa_enabled,s.csrf,s.id AS session_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND s.expires_at>now() AND u.active=true",
     [digest(sid)],
   );
   if (!s)
@@ -408,9 +430,18 @@ api.use(async (req, res, next) => {
     mfa_enabled: s.mfa_enabled,
     archdiocese_id: s.archdiocese_id,
     forane_id: s.forane_id,
+    unit_id: s.unit_id,
+    must_change_password: s.must_change_password,
   };
   req.csrf = s.csrf;
   req.sessionId = s.session_id;
+  if (s.must_change_password && !req.path.startsWith("/auth/"))
+    return next(
+      new HttpError(
+        403,
+        "Your password was reset by an administrator. Choose a new password in My account to continue.",
+      ),
+    );
   if (requiresMfa(s) && !req.path.startsWith("/auth/"))
     return next(
       new HttpError(
@@ -480,6 +511,29 @@ api.use(async (req, res, next) => {
       new HttpError(403, "You may only access your assigned parish."),
     );
   }
+  // Archdiocese access control: role policy and module switches for the parish in scope.
+  if (req.user.tenant_id) {
+    const scope = (
+      await pool.query(
+        "SELECT t.settings->'modules' AS parish_modules,archdiocese_policy(t.archdiocese_id) AS policy FROM tenants t WHERE t.id=$1",
+        [req.user.tenant_id],
+      )
+    ).rows[0];
+    const policy: Policy = scope?.policy || {};
+    if (!centralRole(s.role)) {
+      req.user.policy_grants = policy.role_grants?.[s.role] || [];
+      req.user.policy_denials = policy.role_denials?.[s.role] || [];
+    }
+    (req as any).moduleState = { policy, parishModules: scope?.parish_modules || {} };
+    const module = moduleForPath(req.path);
+    if (module && !moduleEnabled(module.key, policy, scope?.parish_modules))
+      return next(
+        new HttpError(
+          403,
+          `The ${module.label} module is turned off for this parish by the archdiocese.`,
+        ),
+      );
+  }
   const reason = (req.get("X-Change-Reason") || "").trim();
   if (
     centralRole(s.role) &&
@@ -498,6 +552,7 @@ api.use(async (req, res, next) => {
       reason: reason.slice(0, 2000),
       central: centralRole(s.role),
       officeRole: s.role,
+      unitId: s.role === "unit_president" ? s.unit_id : null,
     },
     next,
   );
@@ -506,19 +561,45 @@ api.get("/auth/me", async (req, res) => {
   const t = req.user.tenant_id
     ? (
         await pool.query(
-          "SELECT id,name,code,status,settings,archdiocese_id,forane_id FROM tenants WHERE id=$1",
+          "SELECT id,name,code,status,settings,archdiocese_id,forane_id,address,phone,email,website FROM tenants WHERE id=$1",
           [req.user.tenant_id],
         )
       ).rows[0]
     : null;
+  const archdioceseId = t?.archdiocese_id || req.user.archdiocese_id;
+  const policy: Policy = archdioceseId
+    ? (await pool.query("SELECT archdiocese_policy($1) AS p", [archdioceseId])).rows[0].p || {}
+    : {};
   res.json({
     user: {
       ...req.user,
       permissions: [
-        ...new Set([...(roles[req.user.role] || []), ...req.user.permissions]),
-      ].filter((p) => !req.user.denied_permissions.includes(p)),
+        ...new Set([
+          ...(roles[req.user.role] || []),
+          ...(req.user.policy_grants || []),
+          ...req.user.permissions,
+        ]),
+      ].filter((p) => allowed(req.user, p)),
     },
     tenant: t,
+    modules: Object.fromEntries(
+      accessModules.map((m) => [m.key, t ? moduleEnabled(m.key, policy, t.settings?.modules) : true]),
+    ),
+    value_lists: mergedValueLists(policy),
+    must_change_password: Boolean(req.user.must_change_password),
+    unit:
+      req.user.unit_id && t
+        ? await scoped(
+            t.id,
+            async (db) =>
+              (
+                await db.query(
+                  "SELECT id,name FROM parish_units WHERE id=$1",
+                  [req.user.unit_id],
+                )
+              ).rows[0] || null,
+          )
+        : null,
     forane:
       req.user.forane_id || t?.forane_id
         ? await officeScoped(
@@ -546,6 +627,37 @@ api.get("/auth/me", async (req, res) => {
     test_deployment: testDeployment(),
     mfa_required: requiresMfa(req.user),
   });
+});
+api.post("/auth/password", async (req, res) => {
+  const v = z
+    .object({
+      current_password: z.string().min(1).max(256),
+      new_password: z
+        .string()
+        .min(14, "Use at least 14 characters for the new password.")
+        .max(256),
+    })
+    .parse(req.body);
+  if (v.new_password === v.current_password)
+    fail(400, "Choose a password different from the current one.");
+  if (!/[A-Za-z]/.test(v.new_password) || !/[^A-Za-z]/.test(v.new_password))
+    fail(400, "Use letters together with numbers or symbols in the new password.");
+  const {
+    rows: [u],
+  } = await pool.query("SELECT password_hash FROM users WHERE id=$1", [req.user.id]);
+  if (!u?.password_hash || !(await verify(u.password_hash, v.current_password))) {
+    await securityEvent(req, "auth.password_change_failed", req.user.id);
+    fail(400, "The current password is not correct.");
+  }
+  await pool.query(
+    "UPDATE users SET password_hash=$1,must_change_password=false,password_changed_at=now() WHERE id=$2",
+    [await hash(v.new_password), req.user.id],
+  );
+  // Sign out every other device; keep this session.
+  await pool.query("DELETE FROM sessions WHERE user_id=$1 AND id<>$2", [req.user.id, req.sessionId]);
+  await pool.query("UPDATE account_tokens SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [req.user.id]);
+  await securityEvent(req, "auth.password_changed", req.user.id);
+  res.json({ ok: true });
 });
 api.post("/auth/logout", async (req, res) => {
   await pool.query("DELETE FROM sessions WHERE id=$1", [req.sessionId]);
@@ -625,6 +737,12 @@ api.use(peopleRouter);
 api.use(parishRouter);
 api.use(archdioceseRouter);
 api.use(foraneRouter);
+api.use(parishLifeRouter);
+api.use(accessRouter);
+api.use(dataResetRouter);
+api.use(reportsRouter);
+api.use(certificateRouter);
+api.use(catechismRouter);
 function tenant(req: Request) {
   if (!req.user.tenant_id)
     fail(403, "Select an authorised parish before accessing its records.");
@@ -672,6 +790,11 @@ async function validateEntry(db: DB, v: z.infer<typeof entrySchema>) {
   const s = await one(db, "register_schemas", v.schema_id);
   await one(db, "persons", v.person_id);
   if (v.source_id) await one(db, "assets", v.source_id);
+  if (v.officiant_id) {
+    const priest = await one(db, "parish_clergy", v.officiant_id);
+    // Keep the officiant's name as recorded on the entry for history and certificates.
+    if (!v.minister?.trim()) v.minister = `${priest.title} ${priest.name}`.trim();
+  }
   const keys = new Set(s.fields.map((f: any) => f.key));
   for (const key of Object.keys(v.fields))
     if (!keys.has(key)) fail(400, `Unknown register field: ${key}`);
@@ -694,7 +817,7 @@ async function createEntry(
   const {
     rows: [e],
   } = await db.query(
-    "INSERT INTO entries(tenant_id,schema_id,person_id,entry_no,event_date,date_precision,place,minister,fields,source_id,source_page,source_row,created_by,subject_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,coalesce($14,(SELECT name FROM persons WHERE id=$3))) RETURNING *",
+    "INSERT INTO entries(tenant_id,schema_id,person_id,entry_no,event_date,date_precision,place,minister,fields,source_id,source_page,source_row,created_by,subject_name,officiant_id,officiant_role) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,coalesce($14,(SELECT name FROM persons WHERE id=$3)),$15,coalesce($16,'')) RETURNING *",
     [
       req.user.tenant_id,
       v.schema_id,
@@ -710,6 +833,8 @@ async function createEntry(
       v.source_row,
       creatorId || req.user.id,
       v.subject_name,
+      v.officiant_id || null,
+      v.officiant_role,
     ],
   );
   await version(db, e, req.user.id, "Draft created");
@@ -754,10 +879,13 @@ api.post("/persons", permit("members.create"), async (req, res) =>
       const v = personSchema.parse(req.body);
       validateDate(v.birth_date, v.date_precision);
       if (v.household_id) await one(db, "households", v.household_id);
+      else if (req.user.unit_id)
+        fail(400, "Choose a household in your unit for this member.");
+      if (!v.membership_no) v.membership_no = await nextMembershipNo(db);
       const {
         rows: [r],
       } = await db.query(
-        "INSERT INTO persons(tenant_id,name,local_name,alternate_names,membership_no,household_id,birth_date,date_precision,email,phone,address,status,state,place) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *",
+        "INSERT INTO persons(tenant_id,name,local_name,alternate_names,membership_no,household_id,birth_date,date_precision,email,phone,address,status,state,place,gender,relation_to_head) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *",
         [
           req.user.tenant_id,
           v.name,
@@ -773,6 +901,8 @@ api.post("/persons", permit("members.create"), async (req, res) =>
           v.status,
           v.state,
           v.place,
+          v.gender,
+          v.relation_to_head,
         ],
       );
       await log(req, db, "person.create", "person", r.id);
@@ -787,10 +917,13 @@ api.patch("/persons/:id", permit("members.update"), async (req, res) =>
       const v = personSchema.parse({ ...before, ...req.body });
       validateDate(v.birth_date, v.date_precision);
       if (v.household_id) await one(db, "households", v.household_id);
+      else if (req.user.unit_id)
+        fail(400, "Members recorded by a unit president must stay in a household of the unit.");
+      if (!v.membership_no) v.membership_no = before.membership_no;
       const {
         rows: [r],
       } = await db.query(
-        "UPDATE persons SET name=$1,local_name=$2,alternate_names=$3,birth_date=$4,date_precision=$5,email=$6,phone=$7,address=$8,status=$9,household_id=$10,membership_no=$12,state=$13,place=$14,updated_at=now() WHERE id=$11 RETURNING *",
+        "UPDATE persons SET name=$1,local_name=$2,alternate_names=$3,birth_date=$4,date_precision=$5,email=$6,phone=$7,address=$8,status=$9,household_id=$10,membership_no=$12,state=$13,place=$14,gender=$15,relation_to_head=$16,updated_at=now() WHERE id=$11 RETURNING *",
         [
           v.name,
           v.local_name,
@@ -806,6 +939,8 @@ api.patch("/persons/:id", permit("members.update"), async (req, res) =>
           v.membership_no,
           v.state,
           v.place,
+          v.gender,
+          v.relation_to_head,
         ],
       );
       await log(req, db, "person.update", "person", r.id, {
@@ -1028,6 +1163,14 @@ api.get("/entries/:id", permit("registers.view"), async (req, res) =>
               membership_no: "Restricted",
             },
         schema: await one(db, "register_schemas", e.schema_id),
+        officiant: e.officiant_id
+          ? (
+              await db.query(
+                "SELECT id,title,name,role,status FROM parish_clergy WHERE id=$1",
+                [e.officiant_id],
+              )
+            ).rows[0] || null
+          : null,
         source: e.source_id ? await one(db, "assets", e.source_id) : null,
         annotations: (
           await db.query(
@@ -1058,7 +1201,7 @@ api.patch("/entries/:id", permit("registers.update_draft"), async (req, res) =>
       const {
         rows: [updated],
       } = await db.query(
-        "UPDATE entries SET person_id=$1,schema_id=$13,subject_name=coalesce($12,(SELECT name FROM persons WHERE id=$1)),entry_no=$2,event_date=$3,date_precision=$4,place=$5,minister=$6,fields=$7,source_id=$8,source_page=$9,source_row=$10,revision=revision+1,updated_at=now() WHERE id=$11 RETURNING *",
+        "UPDATE entries SET person_id=$1,schema_id=$13,subject_name=coalesce($12,(SELECT name FROM persons WHERE id=$1)),entry_no=$2,event_date=$3,date_precision=$4,place=$5,minister=$6,fields=$7,source_id=$8,source_page=$9,source_row=$10,officiant_id=$14,officiant_role=coalesce($15,''),revision=revision+1,updated_at=now() WHERE id=$11 RETURNING *",
         [
           v.person_id,
           v.entry_no,
@@ -1073,6 +1216,8 @@ api.patch("/entries/:id", permit("registers.update_draft"), async (req, res) =>
           e.id,
           v.subject_name,
           v.schema_id,
+          v.officiant_id || null,
+          v.officiant_role,
         ],
       );
       await version(db, updated, req.user.id, "Draft edited");
@@ -1182,6 +1327,8 @@ api.post(
                 event_date: historicalDate,
                 place: optional,
                 minister: optional,
+                officiant_id: uuid.nullable().optional(),
+                officiant_role: z.string().trim().max(120).nullable().optional(),
                 fields: entrySchema.shape.fields.optional(),
               })
               .strict(),
@@ -1236,7 +1383,7 @@ api.post(
         const {
           rows: [r],
         } = await db.query(
-          "UPDATE entries SET event_date=$1,place=$2,minister=$3,fields=$4,subject_name=coalesce($6,subject_name),status='corrected',revision=revision+1,updated_at=now() WHERE id=$5 RETURNING *",
+          "UPDATE entries SET event_date=$1,place=$2,minister=$3,fields=$4,subject_name=coalesce($6,subject_name),officiant_id=$7,officiant_role=coalesce($8,''),status='corrected',revision=revision+1,updated_at=now() WHERE id=$5 RETURNING *",
           [
             v.event_date,
             v.place,
@@ -1244,6 +1391,8 @@ api.post(
             JSON.stringify(v.fields),
             e.id,
             v.subject_name,
+            v.officiant_id || null,
+            v.officiant_role,
           ],
         );
         await db.query(
@@ -1676,6 +1825,7 @@ api.patch("/settings", permit("tenant.manage"), async (req, res) =>
             tradition: text,
             maker_checker: z.boolean(),
             ai_enabled: z.boolean(),
+            general_calendar: z.boolean().optional(),
           }),
         })
         .parse(req.body);
@@ -1700,13 +1850,39 @@ api.patch("/settings", permit("tenant.manage"), async (req, res) =>
 api.get("/users", permit("users.manage"), async (req, res) =>
   res.json({
     items: (
-      await pool.query(
-        "SELECT id,name,email,role,permissions,denied_permissions,active,mfa_enabled,created_at FROM users WHERE tenant_id=$1 ORDER BY name",
+      await scoped(tenant(req), (db) => db.query(
+        "SELECT u.id,u.name,u.email,u.role,u.unit_id,pu.name AS unit_name,u.permissions,u.denied_permissions,u.active,u.mfa_enabled,u.created_at FROM users u LEFT JOIN parish_units pu ON pu.id=u.unit_id AND pu.tenant_id=u.tenant_id WHERE u.tenant_id=$1 ORDER BY u.name",
         [tenant(req)],
-      )
+      ))
     ).rows,
   }),
 );
+const staffRoles = [
+  "admin",
+  "priest",
+  "secretary",
+  "clerk",
+  "archivist",
+  "auditor",
+  "unit_president",
+  "catechism_head",
+  "catechism_teacher",
+] as const;
+async function checkRoleLinks(
+  db: DB,
+  v: { role: string; unit_id?: string | null; catechism_teacher_id?: string | null },
+) {
+  if (v.role === "unit_president") {
+    if (!v.unit_id) fail(400, "Choose the unit this president leads.");
+    await one(db, "parish_units", v.unit_id);
+  }
+  if (v.catechism_teacher_id) {
+    if (v.role !== "catechism_teacher")
+      fail(400, "Only a catechism teacher login can be linked to a teacher profile.");
+    const t = await one(db, "catechism_teachers", v.catechism_teacher_id);
+    if (t.user_id) fail(409, "This teacher already has a login.");
+  }
+}
 api.post("/invitations", permit("users.manage"), async (req, res) =>
   res.status(201).json(
     await scoped(tenant(req), async (db) => {
@@ -1714,16 +1890,12 @@ api.post("/invitations", permit("users.manage"), async (req, res) =>
         .object({
           name: text,
           email: z.email(),
-          role: z.enum([
-            "admin",
-            "priest",
-            "secretary",
-            "clerk",
-            "archivist",
-            "auditor",
-          ]),
+          role: z.enum(staffRoles),
+          unit_id: uuid.nullable().optional(),
+          catechism_teacher_id: uuid.nullable().optional(),
         })
         .parse(req.body);
+      await checkRoleLinks(db, v);
       await db.query("SELECT id FROM tenants WHERE id=$1 FOR UPDATE", [
         req.user.tenant_id,
       ]);
@@ -1745,9 +1917,20 @@ api.post("/invitations", permit("users.manage"), async (req, res) =>
       const {
         rows: [u],
       } = await db.query(
-        "INSERT INTO users(tenant_id,name,email,role,active) VALUES($1,$2,lower($3),$4,false) RETURNING id",
-        [req.user.tenant_id, v.name, v.email, v.role],
+        "INSERT INTO users(tenant_id,name,email,role,active,unit_id) VALUES($1,$2,lower($3),$4,false,$5) RETURNING id",
+        [
+          req.user.tenant_id,
+          v.name,
+          v.email,
+          v.role,
+          v.role === "unit_president" ? v.unit_id : null,
+        ],
       );
+      if (v.role === "catechism_teacher" && v.catechism_teacher_id)
+        await db.query(
+          "UPDATE catechism_teachers SET user_id=$1,updated_at=now() WHERE id=$2",
+          [u.id, v.catechism_teacher_id],
+        );
       const secret = token();
       await db.query(
         "INSERT INTO account_tokens(token_hash,user_id,kind,expires_at) VALUES($1,$2,'invite',now()+interval '2 days')",
@@ -1770,14 +1953,8 @@ api.patch("/users/:id", permit("users.manage"), async (req, res) =>
       const id = uuid.parse(req.params.id);
       const v = z
         .object({
-          role: z.enum([
-            "admin",
-            "priest",
-            "secretary",
-            "clerk",
-            "archivist",
-            "auditor",
-          ]),
+          role: z.enum(staffRoles),
+          unit_id: uuid.nullable().optional(),
           active: z.boolean(),
           permissions: z
             .array(
@@ -1801,10 +1978,20 @@ api.patch("/users/:id", permit("users.manage"), async (req, res) =>
         .parse(req.body);
       if (id === req.user.id)
         fail(400, "Ask another administrator to change your own access.");
+      const current = (
+        await db.query("SELECT unit_id FROM users WHERE id=$1 AND tenant_id=$2", [
+          id,
+          req.user.tenant_id,
+        ])
+      ).rows[0];
+      if (!current) fail(404, "Staff member not found.");
+      const unitId =
+        v.role === "unit_president" ? v.unit_id || current.unit_id : null;
+      await checkRoleLinks(db, { role: v.role, unit_id: unitId });
       const {
         rows: [u],
       } = await db.query(
-        "UPDATE users SET role=$1,active=$2,permissions=$3,denied_permissions=coalesce($6,denied_permissions) WHERE id=$4 AND tenant_id=$5 RETURNING id",
+        "UPDATE users SET role=$1,active=$2,permissions=$3,denied_permissions=coalesce($6,denied_permissions),unit_id=$7 WHERE id=$4 AND tenant_id=$5 RETURNING id",
         [
           v.role,
           v.active,
@@ -1812,8 +1999,14 @@ api.patch("/users/:id", permit("users.manage"), async (req, res) =>
           id,
           req.user.tenant_id,
           v.denied_permissions,
+          unitId,
         ],
       );
+      if (v.role !== "catechism_teacher")
+        await db.query(
+          "UPDATE catechism_teachers SET user_id=NULL WHERE user_id=$1",
+          [id],
+        );
       if (!u) fail(404, "Staff member not found.");
       await db.query("DELETE FROM sessions WHERE user_id=$1", [id]);
       await db.query(
@@ -1892,7 +2085,7 @@ api.get("/search", async (req, res) =>
         items.push(
           ...(
             await db.query(
-              "SELECT e.id,e.subject_name AS title,s.label || ' · ' || e.entry_no AS subtitle,'entry' AS type FROM entries e JOIN persons p ON p.id=e.person_id JOIN register_schemas s ON s.id=e.schema_id WHERE p.name ILIKE $1 OR e.subject_name ILIKE $1 OR e.entry_no ILIKE $1 OR e.event_date ILIKE $1 OR e.fields::text ILIKE $1 LIMIT 12",
+              "SELECT e.id,e.subject_name AS title,s.label || ' · ' || e.entry_no AS subtitle,'entry' AS type FROM entries e JOIN persons p ON p.id=e.person_id JOIN register_schemas s ON s.id=e.schema_id WHERE p.name ILIKE $1 OR e.subject_name ILIKE $1 OR e.entry_no ILIKE $1 OR e.event_date ILIKE $1 OR e.minister ILIKE $1 OR e.fields::text ILIKE $1 LIMIT 12",
               ["%" + q + "%"],
             )
           ).rows,
@@ -1945,7 +2138,7 @@ api.get("/certificates", permit("registers.certify"), async (req, res) =>
       return {
         items: (
           await db.query(
-            "SELECT c.id,c.reference,c.created_at,c.revoked_at,c.reprints,c.entry_id,c.template_id,e.subject_name AS person_name FROM certificate_issues c JOIN entries e ON e.id=c.entry_id ORDER BY c.created_at DESC LIMIT 100",
+            "SELECT c.id,c.reference,c.created_at,c.revoked_at,c.reason AS revoke_reason,c.reprints,c.entry_id,c.template_id,c.template_key,c.kind,c.purpose,c.signatory,c.corrected,e.subject_name AS person_name,e.entry_no,u.name AS issued_by_name FROM certificate_issues c JOIN entries e ON e.id=c.entry_id LEFT JOIN users u ON u.id=c.issued_by ORDER BY c.created_at DESC LIMIT 200",
           )
         ).rows,
       };
@@ -1982,6 +2175,8 @@ api.post("/certificates", permit("registers.certify"), async (req, res) =>
         e.entry_no,
         e.event_date,
         e.source_page,
+        e.minister,
+        e.officiant_role,
         church.name,
         template.name,
         template.wording,
@@ -2036,6 +2231,18 @@ api.get(
       return c;
     });
     const s = c.snapshot;
+    if (s?.version === 2) {
+      const pdf = new PDFDocument({ size: "A4", margin: 0, info: { Title: `${s.title} · ${c.reference}` } });
+      res.type("application/pdf").attachment(c.reference + ".pdf");
+      pdf.pipe(res);
+      drawCertificate(pdf, s, {
+        reference: c.reference,
+        revoked: Boolean(c.revoked_at),
+        verify: origin() + "/api/v1/verify/" + c.reference,
+      });
+      pdf.end();
+      return;
+    }
     const pdf = new PDFDocument({
       size: "A4",
       margin: 64,
@@ -2060,11 +2267,18 @@ api.get(
         s.template.wording
           .replaceAll("{{name}}", s.entry.subject_name || s.person.name)
           .replaceAll("{{date}}", s.entry.event_date || "Unknown")
-          .replaceAll("{{entry_no}}", s.entry.entry_no),
+          .replaceAll("{{entry_no}}", s.entry.entry_no)
+          .replaceAll("{{officiant}}", s.entry.minister || "Not recorded")
+          .replaceAll("{{place}}", s.entry.place || "Not recorded"),
       )
       .moveDown();
     pdf
       .text("Register reference: " + s.entry.entry_no)
+      .text(
+        "Officiant: " +
+          (s.entry.minister || "Not recorded") +
+          (s.entry.officiant_role ? " (" + s.entry.officiant_role + ")" : ""),
+      )
       .text("Source page: " + (s.entry.source_page || "Not specified"))
       .moveDown();
     if (s.template.include_annotations)
@@ -2335,7 +2549,9 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
         ? 409
         : err.code === "23503"
           ? 400
-          : err.code === "LIMIT_FILE_SIZE"
+          : err.code === "42501"
+            ? 403
+            : err.code === "LIMIT_FILE_SIZE"
             ? 413
             : 500);
   const message = validation
@@ -2346,6 +2562,8 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
         ? "That reference already exists."
         : err.code === "23503"
           ? "The linked record is unavailable."
+          : err.code === "42501"
+            ? "This record is outside your permitted scope."
           : err.code === "LIMIT_FILE_SIZE"
             ? req.path.endsWith("/photo")
               ? `Profile photos must be ${process.env.VERCEL || req.path.includes("/identity/") || req.path.endsWith("/auth/photo") ? 4 : 5} MB or smaller.`

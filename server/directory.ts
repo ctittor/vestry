@@ -100,7 +100,7 @@ router.get("/directory/churches", async (req, res) =>
       for (const [kind, table] of Object.entries(tables)) {
         const rows = (
           await db.query(
-            `SELECT e.id,e.name,e.state,e.place,${kind === "parish" ? "e.forane_id,e.archdiocese_id," : kind === "forane" ? "e.archdiocese_id," : kind === "building" ? "e.parent_kind,e.parent_id," : ""}coalesce(p.version,0)::int AS photo_version FROM ${table} e LEFT JOIN identity_photos p ON p.kind=$1 AND p.entity_id=e.id WHERE directory_visible($1,e.id) ORDER BY e.name`,
+            `SELECT e.id,e.name,e.state,e.place,${kind === "parish" ? "e.forane_id,e.archdiocese_id,parish_priest_name(e.id) AS parish_priest," : kind === "forane" ? "e.archdiocese_id," : kind === "building" ? "e.parent_kind,e.parent_id," : ""}coalesce(p.version,0)::int AS photo_version FROM ${table} e LEFT JOIN identity_photos p ON p.kind=$1 AND p.entity_id=e.id WHERE directory_visible($1,e.id) ORDER BY e.name`,
             [kind],
           )
         ).rows;

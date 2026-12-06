@@ -31,6 +31,13 @@ export const roles: Record<string, string[]> = {
     "tenant.manage",
     "users.manage",
     "organisation.manage",
+    "clergy.view",
+    "clergy.manage",
+    "calendar.view",
+    "calendar.manage",
+    "catechism.view",
+    "catechism.manage",
+    "catechism.teach",
   ],
   priest: [
     "members.view",
@@ -44,6 +51,13 @@ export const roles: Record<string, string[]> = {
     "ocr.review",
     "ocr.approve_import",
     "reports.view",
+    "clergy.view",
+    "clergy.manage",
+    "calendar.view",
+    "calendar.manage",
+    "catechism.view",
+    "catechism.manage",
+    "catechism.teach",
   ],
   secretary: [
     "members.view",
@@ -59,6 +73,12 @@ export const roles: Record<string, string[]> = {
     "ocr.process",
     "ocr.review",
     "reports.view",
+    "clergy.view",
+    "calendar.view",
+    "calendar.manage",
+    "catechism.view",
+    "catechism.manage",
+    "catechism.teach",
   ],
   clerk: [
     "members.view",
@@ -73,6 +93,8 @@ export const roles: Record<string, string[]> = {
     "archive.download_original",
     "ocr.process",
     "ocr.review",
+    "clergy.view",
+    "calendar.view",
   ],
   archivist: [
     "members.view",
@@ -82,6 +104,8 @@ export const roles: Record<string, string[]> = {
     "ocr.process",
     "ocr.review",
     "registers.view",
+    "clergy.view",
+    "calendar.view",
   ],
   auditor: [
     "members.view",
@@ -89,20 +113,67 @@ export const roles: Record<string, string[]> = {
     "archive.view",
     "audit.view",
     "reports.view",
+    "clergy.view",
+    "calendar.view",
+    "catechism.view",
+  ],
+  // Unit presidents record households and members of their own unit only (also enforced by RLS).
+  unit_president: [
+    "members.view",
+    "members.create",
+    "members.update",
+    "clergy.view",
+    "calendar.view",
+  ],
+  // Catechism head teacher / coordinator manages the whole parish catechism.
+  catechism_head: [
+    "catechism.view",
+    "catechism.manage",
+    "catechism.teach",
+    "clergy.view",
+    "calendar.view",
+  ],
+  // Teachers see and record only the classes they are currently assigned to.
+  catechism_teacher: [
+    "catechism.view",
+    "catechism.teach",
+    "clergy.view",
+    "calendar.view",
   ],
 };
+// Sacramental, archive and administrative rights can never be granted to these community roles:
+// only parish authority records a sacrament or ceremony.
+const communityRoles = ["unit_president", "catechism_head", "catechism_teacher"];
+const communityDenied =
+  /^((registers|archive|ocr|tenant|users|organisation|audit|reports)\.|members\.(merge|export)$)/;
+export const scopedRole = (role: string) => communityRoles.includes(role);
 roles.platform_admin = [...roles.admin];
 roles.archdiocese_admin = [...roles.admin];
 roles.forane_admin = [...roles.admin];
 export const centralRole = (role: string) =>
   ["platform_admin", "archdiocese_admin", "forane_admin"].includes(role);
 export function allowed(
-  user: { role: string; permissions: string[]; denied_permissions?: string[] },
+  user: {
+    role: string;
+    permissions: string[];
+    denied_permissions?: string[];
+    policy_grants?: string[];
+    policy_denials?: string[];
+  },
   permission: string,
 ) {
+  if (communityRoles.includes(user.role) && communityDenied.test(permission))
+    return false;
+  if (
+    ["catechism_head", "catechism_teacher"].includes(user.role) &&
+    /^members\./.test(permission)
+  )
+    return false;
+  // Archdiocese role policy (access control centre) applies before per-user grants and denials.
+  if ((user.policy_denials || []).includes(permission)) return false;
   return (
     !(user.denied_permissions || []).includes(permission) &&
-    [...(roles[user.role] || []), ...user.permissions].includes(permission)
+    [...(roles[user.role] || []), ...(user.policy_grants || []), ...user.permissions].includes(permission)
   );
 }
 export function digest(s: string) {

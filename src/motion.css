@@ -1,0 +1,744 @@
+/* ==========================================================================
+   Vestry motion & finish layer.
+   Calm, archival motion: lines drawn like ink, candle-warm glows, pages that
+   settle like turned leaves. Entrance effects use transforms (never opacity on
+   text) so contrast stays AA at every frame. All disabled for reduced motion.
+   ========================================================================== */
+@property --p {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ---------- Request progress ---------- */
+.request-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 200;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: linear-gradient(90deg, #c9a45f, #f0d79e, #c9a45f);
+  box-shadow: 0 0 10px rgb(201 164 95 / 70%);
+  transition: transform 0.3s var(--ease-out);
+}
+.request-progress.busy {
+  animation: progress-run 1.6s var(--ease-out) forwards;
+}
+@keyframes progress-run {
+  0% {
+    transform: scaleX(0.05);
+  }
+  60% {
+    transform: scaleX(0.7);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+
+/* ---------- Ripples & spotlight ---------- */
+.has-ripple {
+  overflow: hidden;
+}
+.ripple-ink {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(255 255 255 / 45%) 0, rgb(201 164 95 / 18%) 45%, transparent 70%);
+  transform: scale(0);
+  animation: ripple 0.65s var(--ease-out) forwards;
+  z-index: 0;
+}
+.secondary .ripple-ink,
+.segmented .ripple-ink,
+.stat-card .ripple-ink,
+.class-card .ripple-ink,
+.teacher-card .ripple-ink,
+.kind-filter .ripple-ink,
+.module-tabs .ripple-ink,
+.register-tabs .ripple-ink {
+  background: radial-gradient(circle, rgb(27 74 62 / 16%) 0, rgb(201 164 95 / 12%) 45%, transparent 70%);
+}
+@keyframes ripple {
+  to {
+    transform: scale(1);
+    visibility: hidden;
+  }
+}
+.stat-card,
+.class-card,
+.clergy-card,
+.teacher-card,
+.book-card {
+  background-image: radial-gradient(260px circle at var(--mx, -40%) var(--my, -40%), rgb(201 164 95 / 12%), transparent 60%);
+}
+.stat-card:hover,
+.class-card:hover,
+.teacher-card:hover,
+.clergy-card:hover {
+  border-color: #dccfae;
+}
+
+/* ---------- Buttons ---------- */
+.button {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.18s var(--ease-out),
+    box-shadow 0.2s,
+    background 0.2s,
+    border-color 0.2s;
+}
+.button:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+.primary::before,
+.coral::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 22%) 48%, transparent 66%);
+  transform: translateX(-120%);
+  transition: transform 0.7s var(--ease-out);
+}
+.primary:hover::before,
+.coral:hover::before {
+  transform: translateX(120%);
+}
+.button svg {
+  transition: transform 0.2s var(--ease-spring);
+}
+.button:hover svg {
+  transform: scale(1.12);
+}
+.text-button svg {
+  transition: transform 0.2s var(--ease-out);
+}
+.text-button:hover svg {
+  transform: translateX(3px);
+}
+.icon-button {
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease-spring);
+}
+.icon-button:active {
+  transform: scale(0.9);
+}
+
+/* ---------- Navigation ---------- */
+.nav-item > svg {
+  transition: transform 0.25s var(--ease-spring);
+}
+.nav-item:hover > svg {
+  transform: translateX(2px) scale(1.08);
+}
+.nav-item.active:before {
+  animation: indicator-in 0.35s var(--ease-spring);
+}
+@keyframes indicator-in {
+  from {
+    transform: scaleY(0);
+  }
+}
+.brand-mark > span {
+  animation: twinkle-star 3.6s ease-in-out infinite;
+  display: inline-block;
+}
+@keyframes twinkle-star {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.25) rotate(18deg);
+  }
+}
+.notification-button:after {
+  animation: soft-pulse 2.4s ease-in-out infinite;
+}
+@keyframes soft-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(191 83 56 / 45%);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(191 83 56 / 0%);
+  }
+}
+
+/* ---------- Page entrance & staggered content ---------- */
+.page-enter .page-heading > div {
+  animation: rise 0.5s var(--ease-out) both;
+}
+.page-enter .page-heading > :not(div:first-child) {
+  animation: rise 0.5s 0.06s var(--ease-out) both;
+}
+.page-enter .eyebrow::after {
+  content: "";
+  display: block;
+  width: 34px;
+  height: 2px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--gold), transparent);
+  transform-origin: left;
+  animation: grow-x 0.8s 0.15s var(--ease-out) both;
+}
+.panel-heading .eyebrow::after,
+.hero-banner .eyebrow::after,
+.login-form .eyebrow::after {
+  display: none;
+}
+@keyframes rise {
+  from {
+    transform: translateY(14px);
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes pop {
+  from {
+    transform: translateY(16px) scale(0.97);
+  }
+}
+.stats-grid > * {
+  animation: pop 0.55s var(--ease-out) both;
+}
+.stats-grid > :nth-child(2) {
+  animation-delay: 0.05s;
+}
+.stats-grid > :nth-child(3) {
+  animation-delay: 0.1s;
+}
+.stats-grid > :nth-child(4) {
+  animation-delay: 0.15s;
+}
+.stat-card .stat-icon {
+  transition: transform 0.35s var(--ease-spring);
+}
+.stat-card:hover .stat-icon {
+  transform: rotate(-8deg) scale(1.12);
+}
+.class-grid > *,
+.teacher-grid > *,
+.clergy-grid > *,
+.attendance-grid > *,
+.member-rows > *,
+.upcoming-list > li,
+.day-list > li,
+.family-list > li,
+.exam-summary > li {
+  animation: pop 0.45s var(--ease-out) both;
+}
+.class-grid > :nth-child(2),
+.teacher-grid > :nth-child(2),
+.clergy-grid > :nth-child(2),
+.upcoming-list > li:nth-child(2),
+.day-list > li:nth-child(2),
+.family-list > li:nth-child(2) {
+  animation-delay: 0.04s;
+}
+.class-grid > :nth-child(3),
+.teacher-grid > :nth-child(3),
+.clergy-grid > :nth-child(3),
+.upcoming-list > li:nth-child(3),
+.day-list > li:nth-child(3),
+.family-list > li:nth-child(3) {
+  animation-delay: 0.08s;
+}
+.class-grid > :nth-child(n + 4),
+.teacher-grid > :nth-child(n + 4),
+.clergy-grid > :nth-child(n + 4),
+.upcoming-list > li:nth-child(n + 4),
+.day-list > li:nth-child(n + 4),
+.family-list > li:nth-child(n + 4) {
+  animation-delay: 0.12s;
+}
+tbody tr {
+  animation: row-in 0.4s var(--ease-out) both;
+}
+tbody tr:nth-child(2) {
+  animation-delay: 0.02s;
+}
+tbody tr:nth-child(3) {
+  animation-delay: 0.04s;
+}
+tbody tr:nth-child(4) {
+  animation-delay: 0.06s;
+}
+tbody tr:nth-child(n + 5) {
+  animation-delay: 0.08s;
+}
+@keyframes row-in {
+  from {
+    transform: translateX(-8px);
+  }
+}
+.reveal-pending {
+  transform: translateY(22px);
+}
+.reveal-pending.revealed {
+  transform: none;
+  transition: transform 0.6s var(--ease-out);
+}
+
+/* ---------- Hero banners: deep pine with candle-warm light ---------- */
+.hero-banner {
+  background:
+    radial-gradient(600px 300px at var(--mx, 80%) var(--my, 10%), rgb(201 164 95 / 20%), transparent 70%),
+    radial-gradient(420px 260px at 0% 100%, rgb(255 255 255 / 6%), transparent 70%),
+    linear-gradient(135deg, #17483c 0%, #113a31 55%, #0d2e27 100%);
+  color: #f2f5f0;
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgb(255 255 255 / 6%);
+  isolation: isolate;
+}
+.hero-banner > div {
+  position: relative;
+  z-index: 2;
+}
+.hero-banner h2 {
+  color: #fff;
+}
+.hero-banner h2 em {
+  color: #e6cd98;
+}
+.hero-banner p {
+  color: #d3e0d7;
+}
+.hero-banner .hero-kicker,
+.hero-banner .hero-caption {
+  color: #e9d3a4;
+}
+.hero-banner .hero-kicker > span {
+  background: #e9b27a;
+  box-shadow: 0 0 0 0 rgb(233 178 122 / 60%);
+  animation: soft-pulse 2.4s ease-in-out infinite;
+}
+.hero-banner .text-button,
+.hero-banner .text-button.light,
+.hero-actions .text-button {
+  color: #fff;
+}
+.hero-banner .church-illustration,
+.login-story .church-illustration {
+  color: #d9bf86;
+  opacity: 1;
+  z-index: 1;
+}
+.draw-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 2.6s 0.2s var(--ease-out) forwards;
+}
+.draw-line.late {
+  animation-delay: 1.6s;
+  animation-duration: 1.2s;
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.church-illustration circle {
+  transform-origin: 284px 50px;
+  animation: halo 18s linear infinite;
+}
+@keyframes halo {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.glow-orb {
+  position: absolute;
+  z-index: 0;
+  right: 14%;
+  top: 4%;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(240 210 150 / 32%), rgb(201 164 95 / 8%) 45%, transparent 70%);
+  animation: candle 6s ease-in-out infinite;
+}
+@keyframes candle {
+  0%,
+  100% {
+    transform: scale(1) translate(0, 0);
+  }
+  35% {
+    transform: scale(1.08) translate(-6px, 4px);
+  }
+  70% {
+    transform: scale(0.96) translate(4px, -3px);
+  }
+}
+.sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.sparkles i {
+  position: absolute;
+  left: calc(8% + var(--i) * 6.4%);
+  top: calc(16% + var(--i) * 3.2%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #f3dca6;
+  box-shadow: 0 0 8px 2px rgb(243 220 166 / 55%);
+  transform: scale(0.4);
+  animation: twinkle 4.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.73s);
+}
+.sparkles i:nth-child(3n) {
+  width: 3px;
+  height: 3px;
+  animation-duration: 6.2s;
+}
+.sparkles i:nth-child(even) {
+  top: calc(78% - var(--i) * 3.6%);
+}
+.sparkles i:nth-child(5n) {
+  top: 8%;
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: translateY(0) scale(0.35);
+  }
+  50% {
+    transform: translateY(-12px) scale(1.15);
+  }
+}
+.unit-hero,
+.clergy-hero {
+  position: relative;
+  overflow: hidden;
+  background-image:
+    radial-gradient(520px 280px at var(--mx, 100%) var(--my, 0%), rgb(201 164 95 / 26%), transparent 70%),
+    linear-gradient(135deg, #16443a, #0f3029);
+}
+.unit-hero > *,
+.clergy-hero > * {
+  position: relative;
+  animation: rise 0.6s var(--ease-out) both;
+}
+
+/* ---------- Login ---------- */
+.login-story {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(700px 420px at var(--mx, 70%) var(--my, 20%), rgb(201 164 95 / 18%), transparent 70%),
+    radial-gradient(500px 300px at 0% 100%, rgb(255 255 255 / 5%), transparent 70%),
+    linear-gradient(160deg, #164538 0%, #0f3229 60%, #0b261f 100%);
+}
+.login-story > * {
+  position: relative;
+  z-index: 2;
+}
+.login-story .glow-orb {
+  position: absolute;
+  z-index: 0;
+  top: auto;
+  bottom: 6%;
+  right: 18%;
+  width: 380px;
+  height: 380px;
+}
+.login-story .sparkles {
+  position: absolute;
+  z-index: 1;
+}
+.login-story h1 {
+  animation: rise 0.8s var(--ease-out) both;
+}
+.login-story h1 em {
+  color: #e6cd98;
+}
+.login-story .hero-kicker {
+  color: #e9d3a4;
+}
+.login-form-area {
+  background:
+    radial-gradient(500px 300px at 100% 0%, rgb(201 164 95 / 8%), transparent 70%),
+    #fbfaf6;
+}
+.login-form {
+  animation: rise 0.7s 0.1s var(--ease-out) both;
+}
+.login-form .input-icon svg {
+  transition:
+    color 0.2s,
+    transform 0.25s var(--ease-spring);
+}
+.login-form .input-icon:focus-within svg {
+  color: var(--pine-2);
+  transform: scale(1.12);
+}
+.login-form .button.primary {
+  min-height: 48px;
+  font-size: 15px;
+}
+
+/* ---------- Progress, rings, bars ---------- */
+.progress i,
+.bar-track i {
+  transform-origin: left;
+  animation: grow-x 1s 0.15s var(--ease-out) both;
+}
+.exam-ring {
+  animation: ring-fill 1.4s 0.2s var(--ease-out) both;
+}
+@keyframes ring-fill {
+  from {
+    --p: 0;
+  }
+}
+
+/* ---------- Calendar life ---------- */
+.month-day.today .day-number {
+  animation: today-pulse 2.8s ease-in-out infinite;
+}
+@keyframes today-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(18 58 49 / 35%);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(18 58 49 / 0%);
+  }
+}
+.month-day {
+  transition:
+    background 0.15s,
+    transform 0.2s var(--ease-out);
+}
+.month-day:hover {
+  transform: translateY(-1px);
+}
+.day-chip {
+  transition: transform 0.15s var(--ease-out);
+}
+.month-day:hover .day-chip {
+  transform: translateX(2px);
+}
+.mass-chip {
+  transition:
+    transform 0.2s var(--ease-spring),
+    box-shadow 0.2s;
+}
+.mass-chip:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+}
+.kind-filter {
+  transition:
+    transform 0.2s var(--ease-spring),
+    opacity 0.2s,
+    background 0.2s;
+}
+.kind-filter:active {
+  transform: scale(0.94);
+}
+
+/* ---------- Tabs & segmented controls ---------- */
+.module-tabs button {
+  position: relative;
+  border-bottom-color: transparent !important;
+}
+.module-tabs button::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gold);
+  transform: scaleX(0);
+  transition: transform 0.3s var(--ease-out);
+}
+.module-tabs button.selected::after {
+  transform: scaleX(1);
+}
+.segmented button {
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    color 0.2s;
+}
+.register-tabs button {
+  transition:
+    background 0.2s,
+    color 0.2s,
+    transform 0.2s var(--ease-spring);
+}
+.register-tabs button:active {
+  transform: scale(0.96);
+}
+
+/* ---------- Loading skeleton ---------- */
+.loading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 22px;
+  color: var(--ink-2);
+}
+.loading-mark {
+  display: none;
+}
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 640px;
+}
+.skeleton i {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, #ecebe3 0%, #f7f6f0 40%, #ecebe3 80%);
+  background-size: 300% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.skeleton i:nth-child(2) {
+  width: 82%;
+}
+.skeleton i:nth-child(3) {
+  width: 64%;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+.boot .skeleton {
+  display: none;
+}
+.boot .loading {
+  flex-direction: row;
+  align-items: center;
+}
+.boot .loading-mark {
+  display: inline-flex;
+}
+.boot .brand-mark > span {
+  animation-duration: 1.4s;
+}
+
+/* ---------- Toasts ---------- */
+.toast {
+  overflow: hidden;
+}
+.toast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: linear-gradient(90deg, var(--gold), #f0d79e);
+  transform-origin: left;
+  animation: toast-timer 5s linear forwards;
+}
+@keyframes toast-timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+.toast > svg {
+  animation: check-pop 0.5s 0.1s var(--ease-spring) both;
+}
+@keyframes check-pop {
+  from {
+    transform: scale(0) rotate(-30deg);
+  }
+}
+
+/* ---------- Modals ---------- */
+.modal::backdrop {
+  animation: backdrop-in 0.25s ease-out both;
+}
+@keyframes backdrop-in {
+  from {
+    background: rgb(11 33 27 / 0%);
+    backdrop-filter: blur(0);
+  }
+}
+.modal .detail-grid > div,
+.modal .form-grid > .field {
+  animation: rise 0.4s var(--ease-out) both;
+}
+
+/* ---------- Inputs ---------- */
+.field > span {
+  transition: color 0.2s;
+}
+.field:focus-within > span {
+  color: var(--pine);
+}
+.input-icon > svg {
+  transition: color 0.2s;
+}
+.input-icon:focus-within > svg {
+  color: var(--pine-2);
+}
+
+/* ---------- Mobile drawer ---------- */
+@media (max-width: 800px) {
+  .sidebar {
+    transition: transform 0.32s var(--ease-out);
+  }
+  .sidebar.open .nav-item {
+    animation: row-in 0.35s var(--ease-out) both;
+  }
+  .drawer-scrim {
+    animation: backdrop-in 0.25s ease-out both;
+    backdrop-filter: blur(2px);
+  }
+}
+
+/* ---------- Reduced motion: everything settles instantly ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .draw-line {
+    stroke-dashoffset: 0;
+  }
+  .sparkles,
+  .glow-orb,
+  .ripple-ink {
+    display: none;
+  }
+  .reveal-pending {
+    transform: none;
+  }
+}

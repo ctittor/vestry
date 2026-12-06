@@ -23,7 +23,7 @@ try {
     preview = spawn(
       process.execPath,
       ["--import", "tsx", process.env.QA_PRODUCTION_TEST === "true" ? "tools/production-test-preview.mjs" : "tools/preview.mjs"],
-      { stdio: "inherit" },
+      { stdio: "inherit", env: { ...process.env, QA_RELAX_AUTH_LIMIT: "true" } },
     );
     const deadline = Date.now() + 90000;
     while (!(await ready())) {
