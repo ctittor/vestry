@@ -42,6 +42,9 @@ export const clergyRoles = [
   "visiting_priest",
   "deacon",
   "bishop",
+  "chaplain",
+  "religious_sister",
+  "religious_brother",
   "other",
 ] as const;
 const clergySchema = z.object({
@@ -133,7 +136,7 @@ router.patch("/clergy/:id", async (req, res) =>
 export function photoRoutes(
   r: Router,
   path: string,
-  kind: "clergy" | "student" | "teacher",
+  kind: "clergy" | "student" | "teacher" | "team",
   table: string,
   view: string,
   manage: string,

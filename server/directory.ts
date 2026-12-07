@@ -30,7 +30,7 @@ function mayManage(
   const role = req.user.role;
   return (
     role === "platform_admin" ||
-    (role === "archdiocese_admin" &&
+    ((role === "archdiocese_admin" || role === "archdiocese_staff") &&
       (kind === "archdiocese"
         ? id === req.user.archdiocese_id
         : row.archdiocese_id === req.user.archdiocese_id)) ||

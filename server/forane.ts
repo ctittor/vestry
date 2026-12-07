@@ -250,6 +250,8 @@ router.patch("/foranes/:id", async (req, res) => {
       revision: z.number().int().positive(),
     })
     .parse(req.body);
+  if (v.status === "archived" && !allowed(req.user, "content.delete"))
+    fail(403, "Your account cannot archive foranes. Ask the archdiocese administrator.");
   res.json(
     await officeScoped(req.user, async (db) => {
       const f = await forane(db, uuid.parse(req.params.id), false, true);
@@ -364,6 +366,7 @@ router.patch("/foranes/:id/parishes/:parish", async (req, res) => {
 });
 router.post("/foranes/:id/users", async (req, res) => {
   archdiocese(req);
+  if (!allowed(req.user, "users.manage")) fail(403, "Your account cannot manage forane logins.");
   const v = z
       .object({ name, email: z.email(), password: z.string().min(14).max(200) })
       .parse(req.body),
@@ -384,6 +387,7 @@ router.post("/foranes/:id/users", async (req, res) => {
 });
 router.patch("/foranes/:id/users/:user", async (req, res) => {
   archdiocese(req);
+  if (!allowed(req.user, "users.manage")) fail(403, "Your account cannot manage forane logins.");
   const v = z
     .object({
       active: z.boolean(),

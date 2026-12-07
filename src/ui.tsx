@@ -300,11 +300,14 @@ export const clergyRoleLabels: Record<string, string> = {
   visiting_priest: "Visiting priest",
   deacon: "Deacon",
   bishop: "Bishop",
+  chaplain: "Chaplain",
+  religious_sister: "Religious sister",
+  religious_brother: "Religious brother",
   other: "Other clergy",
 };
 export const initials = (name = "") =>
   name
-    .replace(/^(Rev\.|Fr\.|Dn\.|Msgr\.|Mar)\s*/i, "")
+    .replace(/^((Most Rev\.|Very Rev\.|Rev\.|Fr\.|Dn\.|Msgr\.|Sr\.|Br\.|Mother|Mar\b)\s*)+/i, "")
     .split(/\s+/)
     .map((s) => s[0])
     .filter(Boolean)

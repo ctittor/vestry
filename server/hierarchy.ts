@@ -7,7 +7,10 @@ export type OfficeActor = {
   forane_id?: string | null;
 };
 export const archdioceseRole = (role: string) =>
-  ["platform_admin", "archdiocese_admin"].includes(role);
+  ["platform_admin", "archdiocese_admin", "archdiocese_staff"].includes(role);
+/** Database office role: archdiocese staff share the archdiocese office's data scope; the application
+ *  enforces their narrower permissions (no deletions, approvals or account management by default). */
+export const dbOfficeRole = (role: string) => (role === "archdiocese_staff" ? "archdiocese_admin" : role);
 export async function officeScoped<T>(
   user: OfficeActor,
   run: (db: DB) => Promise<T>,
@@ -15,7 +18,7 @@ export async function officeScoped<T>(
   return scoped(user.tenant_id || "", async (db) => {
     await db.query(
       "SELECT set_config('app.office_role',$1,true),set_config('app.archdiocese_id',$2,true),set_config('app.forane_id',$3,true)",
-      [user.role, user.archdiocese_id || "", user.forane_id || ""],
+      [dbOfficeRole(user.role), user.archdiocese_id || "", user.forane_id || ""],
     );
     await db.query("SELECT set_config('app.user_id',$1,true)", [user.id || ""]);
     return run(db);

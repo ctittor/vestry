@@ -721,6 +721,7 @@ export function ParishClergy() {
                 <p>
                   Serving since {head.start_date ? date(head.start_date) : "date not recorded"}
                   {head.congregation ? " · " + head.congregation : ""}
+                  {head.registry_id ? " · Appointed by the archdiocese" : ""}
                 </p>
                 <div className="contact-row">
                   {head.phone && (
@@ -764,6 +765,7 @@ export function ParishClergy() {
                   <Avatar path={`/clergy/${c.id}/photo`} name={c.name} version={c.photo_version} size={64} />
                   <div className="clergy-card-body">
                     <span className={"role-pill role-" + c.role}>{clergyRoleLabels[c.role]}</span>
+                    {c.registry_id && <span className="appointed-pill">Appointed by the archdiocese</span>}
                     <h3>
                       {c.title} {c.name}
                     </h3>

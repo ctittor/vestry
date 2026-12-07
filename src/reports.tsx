@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import {
+import { ReceiptText,
   BookOpen,
   ChartNoAxesCombined,
   Church,
@@ -26,11 +26,13 @@ const groupIcons: Record<string, React.ComponentType<{ size?: number }>> = {
   Certificates: FileBadge,
   Archive: Archive,
   "Clergy & calendar": CalendarDays,
+  "Trustees & staff": Users,
+  "Bookings & receipts": ReceiptText,
   Catechism: GraduationCap,
   Oversight: ShieldCheck,
   Archdiocese: Church,
 };
-const groupOrder = ["Registers", "Members", "Certificates", "Archive", "Clergy & calendar", "Catechism", "Oversight", "Archdiocese"];
+const groupOrder = ["Registers", "Members", "Certificates", "Archive", "Clergy & calendar", "Trustees & staff", "Bookings & receipts", "Catechism", "Oversight", "Archdiocese"];
 
 function query(params: Record<string, string>, purpose: string) {
   const q = new URLSearchParams();
@@ -193,7 +195,7 @@ function ReportView({ reportKey }: { reportKey: string }) {
                 {p.required ? " *" : ""}
               </span>
               <select value={params[p.key] || ""} onChange={(e) => setParams({ ...params, [p.key]: e.target.value })}>
-                <option value="">{p.required ? `Choose ${p.label.toLowerCase()}` : p.kind === "year" ? "All years" : "Current"}</option>
+                <option value="">{p.required ? `Choose ${p.label.toLowerCase()}` : p.empty || (p.kind === "year" ? "All years" : "Current")}</option>
                 {p.options?.map((o: Row) => (
                   <option key={o.value} value={o.value}>
                     {o.label}

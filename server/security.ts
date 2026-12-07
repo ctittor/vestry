@@ -38,6 +38,12 @@ export const roles: Record<string, string[]> = {
     "catechism.view",
     "catechism.manage",
     "catechism.teach",
+    "team.view",
+    "team.manage",
+    "bookings.view",
+    "bookings.manage",
+    "bookings.cancel",
+    "bookings.settings",
   ],
   priest: [
     "members.view",
@@ -58,6 +64,12 @@ export const roles: Record<string, string[]> = {
     "catechism.view",
     "catechism.manage",
     "catechism.teach",
+    "team.view",
+    "team.manage",
+    "bookings.view",
+    "bookings.manage",
+    "bookings.cancel",
+    "bookings.settings",
   ],
   secretary: [
     "members.view",
@@ -79,6 +91,11 @@ export const roles: Record<string, string[]> = {
     "catechism.view",
     "catechism.manage",
     "catechism.teach",
+    "team.view",
+    "team.manage",
+    "bookings.view",
+    "bookings.manage",
+    "bookings.cancel",
   ],
   clerk: [
     "members.view",
@@ -95,6 +112,9 @@ export const roles: Record<string, string[]> = {
     "ocr.review",
     "clergy.view",
     "calendar.view",
+    "team.view",
+    "bookings.view",
+    "bookings.manage",
   ],
   archivist: [
     "members.view",
@@ -106,6 +126,7 @@ export const roles: Record<string, string[]> = {
     "registers.view",
     "clergy.view",
     "calendar.view",
+    "team.view",
   ],
   auditor: [
     "members.view",
@@ -116,6 +137,8 @@ export const roles: Record<string, string[]> = {
     "clergy.view",
     "calendar.view",
     "catechism.view",
+    "team.view",
+    "bookings.view",
   ],
   // Unit presidents record households and members of their own unit only (also enforced by RLS).
   unit_president: [
@@ -145,13 +168,24 @@ export const roles: Record<string, string[]> = {
 // only parish authority records a sacrament or ceremony.
 const communityRoles = ["unit_president", "catechism_head", "catechism_teacher"];
 const communityDenied =
-  /^((registers|archive|ocr|tenant|users|organisation|audit|reports)\.|members\.(merge|export)$)/;
+  /^((registers|archive|ocr|tenant|users|organisation|audit|reports|team|bookings|printers)\.|members\.(merge|export)$)/;
 export const scopedRole = (role: string) => communityRoles.includes(role);
-roles.platform_admin = [...roles.admin];
-roles.archdiocese_admin = [...roles.admin];
-roles.forane_admin = [...roles.admin];
+// Archdiocese register of priests and religious (migration 020).
+const registry = ["clergy_registry.view", "clergy_registry.manage", "clergy_registry.assign"];
+roles.platform_admin = [...roles.admin, ...registry, "content.delete", "printers.manage"];
+roles.archdiocese_admin = [...roles.admin, ...registry, "content.delete"];
+roles.forane_admin = [...roles.admin, "clergy_registry.view", "content.delete"];
+// Archdiocese office staff enter details on behalf of the archdiocese. By default they cannot delete or
+// archive anything (content.delete), approve sacramental records, merge or export members, or manage logins.
+// The super administrator can grant or remove individual permissions per staff account.
+export const staffRestricted = ["users.manage", "members.merge", "members.export", "registers.approve", "registers.correct", "ocr.approve_import"];
+roles.archdiocese_staff = [...roles.admin.filter((p) => !staffRestricted.includes(p)), ...registry];
+/** Permissions the super administrator may grant or remove for an archdiocese staff account. */
+export const staffAdjustable = [...new Set([...roles.admin, ...registry, "content.delete"])].sort();
 export const centralRole = (role: string) =>
-  ["platform_admin", "archdiocese_admin", "forane_admin"].includes(role);
+  ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(role);
+/** Roles that act for a whole archdiocese (the staff role shares the administrator's data scope). */
+export const archdioceseOffice = (role: string) => ["archdiocese_admin", "archdiocese_staff"].includes(role);
 export function allowed(
   user: {
     role: string;

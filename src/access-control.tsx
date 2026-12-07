@@ -25,6 +25,8 @@ const permissionGroups: [string, string][] = [
   ["clergy", "Clergy"],
   ["calendar", "Calendar"],
   ["catechism", "Catechism"],
+  ["team", "Trustees & staff"],
+  ["bookings", "Bookings & receipts"],
   ["reports", "Reports"],
   ["audit", "Audit"],
   ["users", "Staff"],

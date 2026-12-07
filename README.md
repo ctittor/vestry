@@ -45,4 +45,10 @@ See [verification](docs/VERIFICATION.md), [deployment](docs/DEPLOYMENT.md), [bac
 
 **New:** Excel and PDF downloads for every report, super administrator data management (clear church content or catechism content independently), the in-app **Learn Vestry** guide and a [training presentation](docs/training/Vestry-Training-Guide.pptx) are described in [reports, data management and Learn Vestry](docs/REPORTS_AND_DATA_MANAGEMENT.md). Apply migrations through 019.
 
+**New:** archdiocese office staff accounts (controlled by the super administrator) and the archdiocese register of priests and religious, with appointments, transfers and vacancies, are described in [archdiocese staff and the clergy register](docs/CLERGY_REGISTRY_AND_STAFF.md). Apply migrations through 020.
+
+**New:** each parish's trustees, administrators, office staff, parish council and committees (shown to the archdiocese and forane under each church) are described in [Trustees & staff](docs/PARISH_TEAM.md). Apply migrations through 021.
+
+**New:** bookings and printed receipts for Mass intentions, Nercha, offerings, Oppees, sacraments and functions (with manual payments, sub-parish dashboards and cross-parish collections), and receipt printers chosen by the super administrator, are described in [Bookings & receipts](docs/BOOKINGS_AND_RECEIPTS.md). Apply migrations through 022.
+
 Member demographic filters, church/building images and the account menu are explained in [the directory guide](docs/DIRECTORY_GUIDE.md).

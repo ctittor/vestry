@@ -8,6 +8,7 @@ export const setParish = (id: string) => {
 export const setChangeReason = (reason: string) => {
   changeReason = reason;
 };
+export const getChangeReason = () => changeReason;
 export const parishQuery = () =>
   parishId ? "&parish_id=" + encodeURIComponent(parishId) : "";
 export function setCsrf(v: string) {

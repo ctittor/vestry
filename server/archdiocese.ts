@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { hash } from "@node-rs/argon2";
 import { pool, scoped, audit } from "./db.js";
-import { allowed, centralRole, token, digest } from "./security.js";
+import { allowed, centralRole, token, digest, roles, staffAdjustable } from "./security.js";
 import { deliverToken } from "./mail.js";
 
 const router = Router();
@@ -59,12 +59,14 @@ router.get("/archdiocese/users", async (req, res) => {
   res.json({
     items: (
       await pool.query(
-        "SELECT id,name,email,role,archdiocese_id,active,mfa_enabled FROM users WHERE role IN ('platform_admin','archdiocese_admin') ORDER BY name",
+        "SELECT u.id,u.name,u.email,u.role,u.archdiocese_id,a.name AS archdiocese,u.active,u.mfa_enabled,u.permissions,u.denied_permissions FROM users u LEFT JOIN archdioceses a ON a.id=u.archdiocese_id WHERE u.role IN ('platform_admin','archdiocese_admin','archdiocese_staff') ORDER BY (u.role='platform_admin') DESC,(u.role='archdiocese_admin') DESC,u.name",
       )
     ).rows,
     archdioceses: (
       await pool.query("SELECT id,name FROM archdioceses ORDER BY name")
     ).rows,
+    staff_defaults: roles.archdiocese_staff,
+    staff_adjustable: staffAdjustable,
   });
 });
 router.post("/archdiocese/users", async (req, res) => {
@@ -75,6 +77,7 @@ router.post("/archdiocese/users", async (req, res) => {
       name: z.string().trim().min(1).max(200),
       email: z.email(),
       archdiocese_id: uuid,
+      role: z.enum(["archdiocese_admin", "archdiocese_staff"]).default("archdiocese_admin"),
       password: z.string().min(14).max(200),
     })
     .parse(req.body);
@@ -82,8 +85,9 @@ router.post("/archdiocese/users", async (req, res) => {
   const row = await scoped("", async (db) => {
     const result = (
       await db.query(
-        "INSERT INTO users(name,email,role,archdiocese_id,password_hash) VALUES($1,lower($2),'archdiocese_admin',$3,$4) RETURNING id,name,email,role",
-        [v.name, v.email, v.archdiocese_id, passwordHash],
+        // New office staff choose their own password at first sign-in.
+        "INSERT INTO users(name,email,role,archdiocese_id,password_hash,must_change_password) VALUES($1,lower($2),$3,$4,$5,$6) RETURNING id,name,email,role",
+        [v.name, v.email, v.role, v.archdiocese_id, passwordHash, v.role === "archdiocese_staff"],
       )
     ).rows[0];
     await db.query(
@@ -97,15 +101,39 @@ router.post("/archdiocese/users", async (req, res) => {
 router.patch("/archdiocese/users/:id", async (req, res) => {
   if (req.user.role !== "platform_admin")
     fail(403, "Super administrator required.");
-  const { active } = z.object({ active: z.boolean() }).parse(req.body);
+  const perm = z.enum(staffAdjustable as [string, ...string[]]);
+  const v = z
+    .object({
+      active: z.boolean().optional(),
+      // Staff accounts only: individual grants and removals controlled by the super administrator.
+      permissions: z.array(perm).max(100).optional(),
+      denied_permissions: z.array(perm).max(100).optional(),
+    })
+    .parse(req.body);
+  const active = v.active;
   const row = await scoped("", async (db) => {
+    const current = (
+      await db.query("SELECT id,role,active FROM users WHERE id=$1 AND role IN ('archdiocese_admin','archdiocese_staff')", [uuid.parse(req.params.id)])
+    ).rows[0];
+    if (!current) fail(404, "Archdiocese account not found.");
+    if ((v.permissions || v.denied_permissions) && current.role !== "archdiocese_staff")
+      fail(400, "Individual permissions are set for archdiocese staff accounts only.");
     const result = (
       await db.query(
-        "UPDATE users SET active=$1 WHERE id=$2 AND role='archdiocese_admin' RETURNING id",
-        [active, uuid.parse(req.params.id)],
+        "UPDATE users SET active=coalesce($1,active),permissions=coalesce($3,permissions),denied_permissions=coalesce($4,denied_permissions) WHERE id=$2 RETURNING id,active,permissions,denied_permissions",
+        [active ?? null, current.id, v.permissions ? [...new Set(v.permissions)] : null, v.denied_permissions ? [...new Set(v.denied_permissions)] : null],
       )
     ).rows[0];
-    if (!result) fail(404, "Archdiocese account not found.");
+    if (v.permissions || v.denied_permissions) {
+      // Permissions are read on every request, so the change applies immediately without signing out.
+      await db.query("INSERT INTO security_events(user_id,action,request_id) VALUES($1,$2,$3)", [
+        req.user.id,
+        "archdiocese.staff_permissions_changed:" + result.id,
+        req.requestId,
+      ]);
+      return result;
+    }
+    if (active === undefined || active === current.active) return result;
     await db.query("DELETE FROM sessions WHERE user_id=$1", [result.id]);
     await db.query(
       "UPDATE account_tokens SET used_at=now() WHERE user_id=$1 AND used_at IS NULL",
@@ -126,6 +154,7 @@ router.patch("/archdiocese/users/:id", async (req, res) => {
 router.post("/parish-admin/reset", async (req, res) => {
   if (!centralRole(req.user.role) || !req.user.tenant_id)
     fail(403, "Select a parish first.");
+  if (!allowed(req.user, "users.manage")) fail(403, "Your account cannot reset parish logins.");
   const { id } = z.object({ id: uuid }).parse(req.body);
   await scoped(req.user.tenant_id, async (db) => {
     const user = (

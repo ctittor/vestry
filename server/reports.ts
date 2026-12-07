@@ -6,6 +6,8 @@ import { officeScoped } from "./hierarchy.js";
 import { allowed, centralRole } from "./security.js";
 import { moduleEnabled, type Policy } from "../shared/access.js";
 import { buildXlsx, type XlsxColumn } from "./xlsx.js";
+import { financialYear, paymentModeLabels, categoryLabels, detailFields, type DetailField } from "../shared/bookings.js";
+import { today as bookingToday, ensureTypes } from "./bookings.js";
 
 /*
  * Report centre. Every report is defined once and can be viewed on screen or downloaded as Excel or PDF.
@@ -16,13 +18,13 @@ import { buildXlsx, type XlsxColumn } from "./xlsx.js";
  */
 const router = Router();
 type Column = XlsxColumn & { align?: "left" | "right" };
-type Param = { key: string; label: string; kind: "year" | "select"; options?: { value: string; label: string }[]; required?: boolean };
+type Param = { key: string; label: string; kind: "year" | "select"; options?: { value: string; label: string }[]; required?: boolean; empty?: string };
 type Result = { columns?: Column[]; rows: Record<string, unknown>[]; summary?: { label: string; value: string | number }[]; note?: string };
 type Report = {
   key: string;
   title: string;
   description: string;
-  group: "Registers" | "Members" | "Certificates" | "Archive" | "Clergy & calendar" | "Catechism" | "Oversight" | "Archdiocese";
+  group: "Registers" | "Members" | "Certificates" | "Archive" | "Clergy & calendar" | "Trustees & staff" | "Bookings & receipts" | "Catechism" | "Oversight" | "Archdiocese";
   scope: "parish" | "central";
   module: string; // module switch that must be on (parish reports)
   needsReportsModule?: boolean;
@@ -49,6 +51,63 @@ const kindLabels = async (db: DB) =>
 const statuses = ["draft", "submitted", "approved", "corrected", "rejected", "void"];
 const title = (s: string) => s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const total = (rows: Record<string, unknown>[], key: string) => rows.reduce((t, r) => t + Number(r[key] || 0), 0);
+
+// ---- Bookings & receipts helpers
+const zone = () => process.env.REPORT_TIMEZONE || "Asia/Kolkata";
+const rupees = (n: number) => "Rs. " + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function monthParam(): Param {
+  const d = bookingToday();
+  let y = Number(d.slice(0, 4)),
+    m = Number(d.slice(5, 7));
+  const options = [];
+  for (let i = 0; i < 24; i++) {
+    options.push({ value: `${y}-${String(m).padStart(2, "0")}`, label: `${monthNames[m - 1]} ${y}` });
+    if (--m === 0) {
+      m = 12;
+      y--;
+    }
+  }
+  return { key: "month", label: "Month", kind: "select", empty: "This month", options: options.slice(1) };
+}
+function monthRange(month?: string) {
+  const v = /^\d{4}-\d{2}$/.test(month || "") ? month! : bookingToday().slice(0, 7);
+  const [y, m] = v.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return [`${v}-01`, `${v}-${String(last).padStart(2, "0")}`];
+}
+function fyOptions(current: string): Param {
+  const start = Number(current.slice(0, 4));
+  const options = [];
+  for (let y = start - 1; y >= start - 6; y--) options.push({ value: `${y}-${String((y + 1) % 100).padStart(2, "0")}`, label: `${y}-${String((y + 1) % 100).padStart(2, "0")}` });
+  return { key: "year", label: "Financial year", kind: "select", empty: `This year (${current})`, options };
+}
+async function fyParam(_db: DB) {
+  return fyOptions(financialYear(bookingToday()));
+}
+function fyRange(fy?: string) {
+  const v = /^\d{4}-\d{2}$/.test(fy || "") ? fy! : financialYear(bookingToday());
+  const y = Number(v.slice(0, 4));
+  return [`${y}-04-01`, `${y + 1}-03-31`];
+}
+async function stationParam(db: DB): Promise<Param> {
+  const stations = (await db.query("SELECT id,name FROM parish_stations ORDER BY sort_order,name")).rows;
+  return { key: "station", label: "Church", kind: "select", empty: "Whole parish", options: [{ value: "main", label: "Parish church" }, ...stations.map((s) => ({ value: s.id, label: s.name }))] };
+}
+const stationOk = (p: Record<string, string>) => p.station === "main" || /^[0-9a-f-]{36}$/i.test(p.station || "");
+const stationSql = (p: Record<string, string>, n: number) => (!stationOk(p) ? "" : p.station === "main" ? "AND b.station_id IS NULL" : `AND b.station_id=$${n}::uuid`);
+const stationArgs = (p: Record<string, string>, args: unknown[]) => (stationOk(p) && p.station !== "main" ? [...args, p.station] : args);
+function detailText(details: Record<string, string> | null, fields: string[]) {
+  return (fields || [])
+    .filter((k) => details?.[k])
+    .map((k) => `${detailFields[k as DetailField]?.label || k}: ${details![k]}`)
+    .join("; ");
+}
+function timeText(t?: string | null) {
+  if (!t) return "";
+  const [h, m] = t.split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
 
 const reports: Report[] = [
   {
@@ -380,6 +439,225 @@ const reports: Report[] = [
     },
   },
   {
+    key: "parish-team",
+    title: "Trustees, council and office staff",
+    description: "Everyone serving the parish now: trustees, administrators, office staff, parish council and committees, with terms and contacts.",
+    group: "Trustees & staff",
+    scope: "parish",
+    module: "team",
+    permission: "team.view",
+    columns: [
+      { key: "group", label: "Group" },
+      { key: "position", label: "Position" },
+      { key: "name", label: "Name" },
+      { key: "phone", label: "Phone" },
+      { key: "email", label: "Email" },
+      { key: "term_start", label: "Term from", type: "date" },
+      { key: "term_end", label: "Term until", type: "date" },
+    ],
+    params: async () => [
+      {
+        key: "kind",
+        label: "Status",
+        kind: "select",
+        empty: "Serving now",
+        options: [
+          { value: "former", label: "Former members" },
+          { value: "all", label: "Current and former" },
+        ],
+      },
+    ],
+    async run(db, _req, p) {
+      const status = p.kind === "former" || p.kind === "all" ? p.kind : "current";
+      const rows = (
+        await db.query(
+          `SELECT CASE category WHEN 'trustee' THEN 'Trustees' WHEN 'administrator' THEN 'Administrators' WHEN 'office_staff' THEN 'Parish office staff'
+             WHEN 'council' THEN 'Parish council' WHEN 'committee' THEN 'Committees & associations' ELSE 'Other' END AS "group",
+             position,name,phone,email,term_start,term_end,status
+           FROM parish_team WHERE ($1='all' OR status=$1)
+           ORDER BY status,array_position(ARRAY['trustee','administrator','office_staff','council','committee','other'],category),sort_order,name`,
+          [status],
+        )
+      ).rows;
+      return {
+        rows,
+        summary: [
+          { label: status === "current" ? "Serving now" : "People", value: rows.length },
+          { label: "Trustees", value: rows.filter((r) => r.group === "Trustees").length },
+        ],
+      };
+    },
+  },
+  // ---------------- Bookings & receipts (migration 022)
+  {
+    key: "collections-day-book",
+    title: "Collections day book",
+    description: "Every receipt issued in a month with the payment mode and reference, for the parish accounts (cancelled receipts are listed but not totalled).",
+    group: "Bookings & receipts",
+    scope: "parish",
+    module: "bookings",
+    permission: "bookings.view",
+    columns: [
+      { key: "paid_on", label: "Date", type: "date" },
+      { key: "receipt_no", label: "Receipt no." },
+      { key: "devotee_name", label: "Received from" },
+      { key: "type_name", label: "Towards" },
+      { key: "station", label: "Church / sub-parish" },
+      { key: "mode", label: "Mode" },
+      { key: "payment_ref", label: "Reference" },
+      { key: "amount", label: "Amount (Rs.)", type: "number", align: "right" },
+      { key: "status", label: "Status" },
+    ],
+    params: async (db) => [monthParam(), await stationParam(db)],
+    async run(db, _req, p) {
+      const [from, to] = monthRange(p.month);
+      const rows = (
+        await db.query(
+          `SELECT b.paid_on,b.receipt_no,b.devotee_name,t.name AS type_name,coalesce(s.name,'Parish church') AS station,b.payment_mode,b.payment_ref,b.amount::float AS amount,
+             CASE WHEN b.status='cancelled' THEN 'Cancelled' ELSE 'Paid' END AS status
+           FROM bookings b JOIN booking_types t ON t.id=b.type_id LEFT JOIN parish_stations s ON s.id=b.station_id
+           WHERE b.receipt_no IS NOT NULL AND b.paid_on BETWEEN $1 AND $2 ${stationSql(p, 3)}
+           ORDER BY b.paid_on,b.receipt_no`,
+          stationArgs(p, [from, to]),
+        )
+      ).rows.map((r) => ({ ...r, mode: paymentModeLabels[r.payment_mode as keyof typeof paymentModeLabels] || r.payment_mode }));
+      const live = rows.filter((r) => r.status === "Paid");
+      const byMode = Object.entries(paymentModeLabels)
+        .map(([k, label]) => ({ label, value: rupees(live.filter((r) => r.payment_mode === k).reduce((t, r) => t + r.amount, 0)) }))
+        .filter((m) => m.value !== "Rs. 0.00");
+      return {
+        rows,
+        summary: [{ label: "Receipts", value: live.length }, { label: "Total collected", value: rupees(live.reduce((t, r) => t + r.amount, 0)) }, ...byMode],
+      };
+    },
+  },
+  {
+    key: "booking-register",
+    title: "Booking register",
+    description: "All bookings made in a month: Mass intentions, Nercha, offerings, Oppees, sacraments and functions, with payment status.",
+    group: "Bookings & receipts",
+    scope: "parish",
+    module: "bookings",
+    permission: "bookings.view",
+    columns: [
+      { key: "booked_on", label: "Booked", type: "date" },
+      { key: "booking_no", label: "Booking no." },
+      { key: "devotee_name", label: "Devotee" },
+      { key: "type_name", label: "Booking" },
+      { key: "details", label: "Details" },
+      { key: "service_date", label: "Service date", type: "date" },
+      { key: "station", label: "Church / sub-parish" },
+      { key: "amount", label: "Amount (Rs.)", type: "number", align: "right" },
+      { key: "status", label: "Status" },
+      { key: "receipt_no", label: "Receipt no." },
+    ],
+    params: async (db) => [monthParam(), await stationParam(db)],
+    async run(db, _req, p) {
+      const [from, to] = monthRange(p.month);
+      const rows = (
+        await db.query(
+          `SELECT (b.created_at AT TIME ZONE '${zone()}')::date AS booked_on,b.booking_no,b.devotee_name,t.name AS type_name,b.details,t.fields,b.service_date,
+             coalesce(s.name,'Parish church') AS station,b.amount::float AS amount,b.status,b.receipt_no
+           FROM bookings b JOIN booking_types t ON t.id=b.type_id LEFT JOIN parish_stations s ON s.id=b.station_id
+           WHERE (b.created_at AT TIME ZONE '${zone()}')::date BETWEEN $1 AND $2 ${stationSql(p, 3)}
+           ORDER BY b.created_at`,
+          stationArgs(p, [from, to]),
+        )
+      ).rows.map((r) => ({ ...r, details: detailText(r.details, r.fields), status: r.status === "booked" ? "Payment due" : title(r.status) }));
+      return {
+        rows,
+        summary: [
+          { label: "Bookings", value: rows.length },
+          { label: "Payment due", value: rows.filter((r) => r.status === "Payment due").length },
+          { label: "Cancelled", value: rows.filter((r) => r.status === "Cancelled").length },
+        ],
+      };
+    },
+  },
+  {
+    key: "mass-intentions-schedule",
+    title: "Mass intentions and Oppees schedule",
+    description: "Masses, Oppees and other services booked from today onwards, by date and time, for the celebrant and the sacristy.",
+    group: "Bookings & receipts",
+    scope: "parish",
+    module: "bookings",
+    permission: "bookings.view",
+    columns: [
+      { key: "service_date", label: "Date", type: "date" },
+      { key: "time", label: "Time" },
+      { key: "station", label: "Church / sub-parish" },
+      { key: "type_name", label: "Service" },
+      { key: "details", label: "Intention / details" },
+      { key: "devotee_name", label: "Requested by" },
+      { key: "quantity", label: "No.", type: "number" },
+      { key: "status", label: "Payment" },
+    ],
+    params: async (db) => [
+      {
+        key: "kind",
+        label: "Services",
+        kind: "select",
+        empty: "Masses and Oppees",
+        options: [{ value: "all", label: "Every dated booking" }],
+      },
+      await stationParam(db),
+    ],
+    async run(db, _req, p) {
+      const rows = (
+        await db.query(
+          `SELECT b.service_date,b.service_time,coalesce(s.name,'Parish church') AS station,t.name AS type_name,b.details,t.fields,b.devotee_name,b.quantity,b.status
+           FROM bookings b JOIN booking_types t ON t.id=b.type_id LEFT JOIN parish_stations s ON s.id=b.station_id
+           WHERE b.status<>'cancelled' AND b.completed_on IS NULL AND b.service_date >= $1::date AND ($2='all' OR t.category IN ('mass','oppees','novena')) ${stationSql(p, 3)}
+           ORDER BY b.service_date,b.service_time NULLS LAST,s.name NULLS FIRST,b.created_at LIMIT 2000`,
+          stationArgs(p, [bookingToday(), p.kind === "all" ? "all" : "mass"]),
+        )
+      ).rows.map((r) => ({ ...r, time: timeText(r.service_time), details: detailText(r.details, r.fields), status: r.status === "paid" ? "Paid" : "Due" }));
+      return { rows, summary: [{ label: "Services", value: rows.length }, { label: "Days", value: new Set(rows.map((r) => String(r.service_date))).size }] };
+    },
+  },
+  {
+    key: "collections-by-type",
+    title: "Collections by booking type",
+    description: "Bookings, receipts, collections and dues for each booking type in a financial year (April to March).",
+    group: "Bookings & receipts",
+    scope: "parish",
+    module: "bookings",
+    permission: "bookings.view",
+    columns: [
+      { key: "category", label: "Kind" },
+      { key: "name", label: "Booking type" },
+      { key: "bookings", label: "Bookings", type: "number" },
+      { key: "receipts", label: "Receipts", type: "number" },
+      { key: "collected", label: "Collected (Rs.)", type: "number", align: "right" },
+      { key: "due_count", label: "Due", type: "number" },
+      { key: "due", label: "Due (Rs.)", type: "number", align: "right" },
+    ],
+    params: async (db) => [await fyParam(db), await stationParam(db)],
+    async run(db, req, p) {
+      await ensureTypes(db, req.user.tenant_id!);
+      const [from, to] = fyRange(p.year);
+      const rows = (
+        await db.query(
+          `SELECT t.category,t.name,count(b.id) FILTER (WHERE b.status<>'cancelled')::int AS bookings,
+             count(b.id) FILTER (WHERE b.receipt_no IS NOT NULL AND b.status<>'cancelled')::int AS receipts,
+             coalesce(sum(b.amount) FILTER (WHERE b.receipt_no IS NOT NULL AND b.status<>'cancelled'),0)::float AS collected,
+             count(b.id) FILTER (WHERE b.status='booked')::int AS due_count,coalesce(sum(b.amount) FILTER (WHERE b.status='booked'),0)::float AS due
+           FROM booking_types t LEFT JOIN bookings b ON b.type_id=t.id AND coalesce(b.paid_on,(b.created_at AT TIME ZONE '${zone()}')::date) BETWEEN $1 AND $2 ${stationSql(p, 3)}
+           GROUP BY t.id,t.category,t.name,t.sort_order HAVING count(b.id)>0 OR t.active ORDER BY collected DESC,t.sort_order`,
+          stationArgs(p, [from, to]),
+        )
+      ).rows.map((r) => ({ ...r, category: categoryLabels[r.category as keyof typeof categoryLabels] || r.category }));
+      return {
+        rows,
+        summary: [
+          { label: "Financial year", value: p.year || financialYear(bookingToday()) },
+          { label: "Collected", value: rupees(total(rows, "collected")) },
+          { label: "Due", value: rupees(total(rows, "due")) },
+        ],
+      };
+    },
+  },
+  {
     key: "calendar-events",
     title: "Parish calendar and Mass timings",
     description: "Mass timings, feasts, celebrations and events recorded in the parish calendar.",
@@ -707,6 +985,200 @@ const reports: Report[] = [
       return { rows, summary: [{ label: "Parishes", value: rows.length }, { label: "Students", value: total(rows, "students") }, { label: "Teachers", value: total(rows, "teachers") }] };
     },
   },
+  {
+    key: "collections-across-parishes",
+    title: "Bookings and collections across parishes",
+    description: "Receipts, collections and dues of every parish and sub-parish in your jurisdiction for a financial year.",
+    group: "Archdiocese",
+    scope: "central",
+    module: "reports",
+    permission: "bookings.view",
+    columns: [
+      { key: "forane", label: "Forane" },
+      { key: "parish", label: "Parish" },
+      { key: "station", label: "Church / sub-parish" },
+      { key: "bookings", label: "Bookings", type: "number" },
+      { key: "receipts", label: "Receipts", type: "number" },
+      { key: "collected", label: "Collected (Rs.)", type: "number", align: "right" },
+      { key: "due_count", label: "Due", type: "number" },
+      { key: "due", label: "Due (Rs.)", type: "number", align: "right" },
+    ],
+    params: async () => [fyOptions(financialYear(bookingToday()))],
+    async run(db, req, p) {
+      const [from, to] = fyRange(p.year);
+      const rows = (
+        await db.query(
+          `SELECT f.name AS forane,t.name AS parish,coalesce(s.name,'Parish church') AS station,count(*) FILTER (WHERE b.status<>'cancelled')::int AS bookings,
+             count(*) FILTER (WHERE b.receipt_no IS NOT NULL AND b.status<>'cancelled')::int AS receipts,
+             coalesce(sum(b.amount) FILTER (WHERE b.receipt_no IS NOT NULL AND b.status<>'cancelled'),0)::float AS collected,
+             count(*) FILTER (WHERE b.status='booked')::int AS due_count,coalesce(sum(b.amount) FILTER (WHERE b.status='booked'),0)::float AS due
+           FROM bookings b JOIN tenants t ON t.id=b.tenant_id LEFT JOIN foranes f ON f.id=t.forane_id LEFT JOIN parish_stations s ON s.id=b.station_id
+           WHERE coalesce(b.paid_on,(b.created_at AT TIME ZONE '${zone()}')::date) BETWEEN $1 AND $2
+             AND ($3::uuid IS NULL OR t.archdiocese_id=$3) AND ($4::uuid IS NULL OR t.forane_id=$4)
+           GROUP BY f.name,t.name,s.name ORDER BY f.name NULLS LAST,t.name,s.name NULLS FIRST`,
+          [from, to, req.user.archdiocese_id || null, req.user.forane_id || null],
+        )
+      ).rows;
+      return {
+        rows,
+        summary: [
+          { label: "Parishes", value: new Set(rows.map((r) => r.parish)).size },
+          { label: "Collected", value: rupees(total(rows, "collected")) },
+          { label: "Due", value: rupees(total(rows, "due")) },
+        ],
+      };
+    },
+  },
+  {
+    key: "trustees-across-parishes",
+    title: "Trustees and staff across parishes",
+    description: "The current trustees, administrators, office staff, council and committee members of every parish in your jurisdiction.",
+    group: "Archdiocese",
+    scope: "central",
+    module: "reports",
+    permission: "team.view",
+    columns: [
+      { key: "forane", label: "Forane" },
+      { key: "parish", label: "Parish" },
+      { key: "group", label: "Group" },
+      { key: "position", label: "Position" },
+      { key: "name", label: "Name" },
+      { key: "phone", label: "Phone" },
+      { key: "term_end", label: "Term until", type: "date" },
+    ],
+    params: async () => [
+      {
+        key: "kind",
+        label: "Group",
+        kind: "select",
+        empty: "All groups",
+        options: [
+          { value: "trustee", label: "Trustees" },
+          { value: "administrator", label: "Administrators" },
+          { value: "office_staff", label: "Parish office staff" },
+          { value: "council", label: "Parish council" },
+          { value: "committee", label: "Committees & associations" },
+        ],
+      },
+    ],
+    async run(_db, req, p) {
+      const parishes = (
+        await pool.query(
+          `SELECT t.id,t.name,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
+           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 1000`,
+          [req.user.archdiocese_id || null, req.user.forane_id || null],
+        )
+      ).rows;
+      const labels: Record<string, string> = { trustee: "Trustees", administrator: "Administrators", office_staff: "Parish office staff", council: "Parish council", committee: "Committees & associations", other: "Other" };
+      const rows: Record<string, unknown>[] = [];
+      for (const parish of parishes)
+        await scoped(parish.id, async (db) => {
+          for (const r of (
+            await db.query(
+              "SELECT category,position,name,phone,term_end FROM parish_team WHERE status='current' AND ($1::text IS NULL OR category=$1) ORDER BY array_position(ARRAY['trustee','administrator','office_staff','council','committee','other'],category),sort_order,name",
+              [p.kind || null],
+            )
+          ).rows)
+            rows.push({ forane: parish.forane, parish: parish.name, group: labels[r.category], position: r.position, name: r.name, phone: r.phone, term_end: r.term_end });
+        });
+      return {
+        rows,
+        summary: [
+          { label: "Parishes", value: parishes.length },
+          { label: "People", value: rows.length },
+          { label: "Parishes with no team recorded", value: parishes.filter((x) => !rows.some((r) => r.parish === x.name)).length },
+        ],
+      };
+    },
+  },
+  {
+    key: "clergy-register",
+    title: "Priests and religious register",
+    description: "Every priest, deacon and religious sister or brother of the archdiocese with current posting and status.",
+    group: "Archdiocese",
+    scope: "central",
+    module: "reports",
+    permission: "clergy_registry.view",
+    columns: [
+      { key: "registry_no", label: "Register no." },
+      { key: "name", label: "Name" },
+      { key: "kind", label: "Kind" },
+      { key: "congregation", label: "Congregation / diocese" },
+      { key: "ordination_date", label: "Ordination / profession", type: "date" },
+      { key: "posting", label: "Current posting" },
+      { key: "since", label: "Since", type: "date" },
+      { key: "status", label: "Status" },
+    ],
+    params: async () => [
+      {
+        key: "kind",
+        label: "Kind",
+        kind: "select",
+        empty: "Everyone",
+        options: [
+          ["priest", "Priests"],
+          ["deacon", "Deacons"],
+          ["bishop", "Bishops"],
+          ["religious_sister", "Religious sisters"],
+          ["religious_brother", "Religious brothers"],
+        ].map(([value, label]) => ({ value, label })),
+      },
+    ],
+    async run(db, req, p) {
+      const rows = (
+        await db.query(
+          `SELECT r.registry_no,concat_ws(' ',nullif(r.title,''),r.name) AS name,initcap(replace(r.kind,'_',' ')) AS kind,r.congregation,
+             coalesce(r.ordination_date,r.profession_date) AS ordination_date,
+             (SELECT string_agg(initcap(replace(a.role,'_',' '))||', '||coalesce(t.name,a.place),'; ' ORDER BY a.start_date) FROM clergy_assignments a LEFT JOIN tenants t ON t.id=a.tenant_id WHERE a.clergy_id=r.id AND a.status='current') AS posting,
+             (SELECT min(a.start_date) FROM clergy_assignments a WHERE a.clergy_id=r.id AND a.status='current') AS since,
+             initcap(replace(r.status,'_',' ')) AS status
+           FROM clergy_registry r WHERE ($1::uuid IS NULL OR r.archdiocese_id=$1) AND ($2::text IS NULL OR r.kind=$2) ORDER BY r.kind,r.name LIMIT 20000`,
+          [req.user.archdiocese_id || null, p.kind || null],
+        )
+      ).rows;
+      return {
+        rows,
+        summary: [
+          { label: "People", value: rows.length },
+          { label: "Without a posting", value: rows.filter((r) => !r.posting && r.status === "Active").length },
+        ],
+      };
+    },
+  },
+  {
+    key: "clergy-transfers",
+    title: "Transfers and appointments",
+    description: "Transfer orders with the posting that ended and the one that began.",
+    group: "Archdiocese",
+    scope: "central",
+    module: "reports",
+    permission: "clergy_registry.view",
+    columns: [
+      { key: "effective_date", label: "Effective", type: "date" },
+      { key: "name", label: "Name" },
+      { key: "from_place", label: "From" },
+      { key: "to_place", label: "To" },
+      { key: "to_role", label: "New role" },
+      { key: "order_no", label: "Order no." },
+      { key: "order_date", label: "Order date", type: "date" },
+      { key: "reason", label: "Reason" },
+    ],
+    params: async (db) => [await yearParam(db, "SELECT DISTINCT extract(year FROM effective_date)::int AS y FROM clergy_transfers ORDER BY 1 DESC")],
+    async run(db, req, p) {
+      const rows = (
+        await db.query(
+          `SELECT x.effective_date,concat_ws(' ',nullif(r.title,''),r.name) AS name,coalesce(ft.name,fa.place) AS from_place,coalesce(tt.name,ta.place) AS to_place,
+             initcap(replace(ta.role,'_',' ')) AS to_role,x.order_no,x.order_date,x.reason
+           FROM clergy_transfers x JOIN clergy_registry r ON r.id=x.clergy_id
+           LEFT JOIN clergy_assignments fa ON fa.id=x.from_assignment_id LEFT JOIN tenants ft ON ft.id=fa.tenant_id
+           LEFT JOIN clergy_assignments ta ON ta.id=x.to_assignment_id LEFT JOIN tenants tt ON tt.id=ta.tenant_id
+           WHERE ($1::uuid IS NULL OR x.archdiocese_id=$1) AND ($2::int IS NULL OR extract(year FROM x.effective_date)=$2) ORDER BY x.effective_date DESC LIMIT 5000`,
+          [req.user.archdiocese_id || null, yearOf(p)],
+        )
+      ).rows;
+      return { rows, summary: [{ label: "Transfers", value: rows.length }] };
+    },
+  },
 ];
 
 async function catechismYear(db: DB, id?: string) {
@@ -719,7 +1191,7 @@ function moduleState(req: Request): { policy: Policy; parishModules: Record<stri
   return (req as any).moduleState || { policy: {}, parishModules: {} };
 }
 function available(req: Request, r: Report) {
-  if (r.scope === "central") return centralRole(req.user.role) && !req.user.tenant_id;
+  if (r.scope === "central") return centralRole(req.user.role) && !req.user.tenant_id && (!r.permission || allowed(req.user, r.permission));
   if (!req.user.tenant_id) return false;
   const { policy, parishModules } = moduleState(req);
   if (!moduleEnabled(r.module, policy, parishModules)) return false;
@@ -734,7 +1206,7 @@ function find(req: Request) {
 }
 function paramsOf(req: Request) {
   const out: Record<string, string> = {};
-  for (const k of ["year", "kind", "exam"]) if (typeof req.query[k] === "string") out[k] = String(req.query[k]).slice(0, 80);
+  for (const k of ["year", "kind", "exam", "month", "station"]) if (typeof req.query[k] === "string") out[k] = String(req.query[k]).slice(0, 80);
   return out;
 }
 async function execute(req: Request, r: Report, action: string) {

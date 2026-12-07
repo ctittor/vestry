@@ -8,6 +8,8 @@ export const accessModules: ModuleDef[] = [
   { key: "certificates", label: "Certificates", description: "Issue certificates from approved register entries with the archdiocese template.", paths: /^\/(certificates|templates)(\/|$)/, pages: ["Certificates"] },
   { key: "calendar", label: "Parish calendar", description: "Feasts, Mass timings, important days and celebrations.", paths: /^\/calendar(\/|$)/, pages: ["Parish calendar"] },
   { key: "clergy", label: "Parish clergy", description: "Parish priest, vicars and every priest serving the parish.", paths: /^\/clergy(\/|$)/, pages: ["Parish clergy"] },
+  { key: "team", label: "Trustees & staff", description: "Trustees, administrators, office staff, parish council and committees.", paths: /^\/team(\/|$)/, pages: ["Trustees & staff"] },
+  { key: "bookings", label: "Bookings & receipts", description: "Mass intentions, Nercha, offerings, Oppees, sacraments and functions with printed receipts.", paths: /^\/(bookings|stations)(\/|$)/, pages: ["Bookings & receipts"] },
   { key: "catechism", label: "Catechism", description: "Classes, students, teachers, exams, attendance and textbooks.", paths: /^\/catechism(\/|$)/, pages: ["Catechism"] },
   { key: "reports", label: "Reports", description: "Register and archive reports.", paths: /^\/reports\/?$/, pages: ["Reports"] },
 ];

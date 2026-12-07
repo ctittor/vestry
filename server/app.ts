@@ -26,6 +26,9 @@ import { nextMembershipNo } from "./numbering.js";
 import accessRouter from "./access.js";
 import dataResetRouter from "./data-reset.js";
 import reportsRouter from "./reports.js";
+import clergyRegistryRouter from "./clergy-registry.js";
+import parishTeamRouter from "./parish-team.js";
+import bookingsRouter from "./bookings.js";
 import certificateRouter from "./certificates.js";
 import { drawCertificate } from "./certificate-pdf.js";
 import { moduleForPath, moduleEnabled, mergedValueLists, accessModules, type Policy } from "../shared/access.js";
@@ -35,7 +38,7 @@ import archdioceseRouter from "./archdiocese.js";
 import foraneRouter from "./forane.js";
 import parishLifeRouter from "./parish-life.js";
 import catechismRouter from "./catechism.js";
-import { officeScoped, visibleParish } from "./hierarchy.js";
+import { officeScoped, visibleParish, dbOfficeRole } from "./hierarchy.js";
 import {
   roles,
   allowed,
@@ -534,6 +537,19 @@ api.use(async (req, res, next) => {
         ),
       );
   }
+  // Archdiocese office staff may not delete content unless the super administrator granted content.delete.
+  if (
+    s.role === "archdiocese_staff" &&
+    req.method === "DELETE" &&
+    !req.path.startsWith("/auth/") &&
+    !allowed(req.user, "content.delete")
+  )
+    return next(
+      new HttpError(
+        403,
+        "Archdiocese office staff cannot delete records. Ask the archdiocese administrator or super administrator.",
+      ),
+    );
   const reason = (req.get("X-Change-Reason") || "").trim();
   if (
     centralRole(s.role) &&
@@ -741,6 +757,9 @@ api.use(parishLifeRouter);
 api.use(accessRouter);
 api.use(dataResetRouter);
 api.use(reportsRouter);
+api.use(clergyRegistryRouter);
+api.use(parishTeamRouter);
+api.use(bookingsRouter);
 api.use(certificateRouter);
 api.use(catechismRouter);
 function tenant(req: Request) {
@@ -2344,7 +2363,7 @@ api.post("/platform/tenants", async (req, res) => {
     await db.query("BEGIN");
     await db.query(
       "SELECT set_config('app.office_role',$1,true),set_config('app.archdiocese_id',$2,true),set_config('app.forane_id',$3,true)",
-      [req.user.role, req.user.archdiocese_id || "", req.user.forane_id || ""],
+      [dbOfficeRole(req.user.role), req.user.archdiocese_id || "", req.user.forane_id || ""],
     );
     const forane = (
       await db.query(
@@ -2421,6 +2440,8 @@ api.patch("/platform/tenants/:id", async (req, res) => {
   const { status } = z
     .object({ status: z.enum(["trial", "active", "suspended", "archived"]) })
     .parse(req.body);
+  if (["suspended", "archived"].includes(status) && !allowed(req.user, "content.delete"))
+    fail(403, "Your account cannot suspend or archive parishes. Ask the archdiocese administrator.");
   const id = uuid.parse(req.params.id);
   res.json(
     await scoped(id, async (db) => {

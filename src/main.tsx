@@ -6,6 +6,7 @@ import {
 } from "./directory";
 import React, {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   useCallback,
@@ -64,6 +65,10 @@ import {
   KeyRound,
   LifeBuoy,
   DatabaseZap,
+  UsersRound,
+  Handshake,
+  ReceiptText,
+  Printer,
 } from "lucide-react";
 import {
   api,
@@ -72,6 +77,7 @@ import {
   setCsrf,
   setParish,
   setChangeReason,
+  getChangeReason,
   parishQuery,
   type Row,
 } from "./api";
@@ -98,9 +104,17 @@ const AccessControl = lazyNamed(() => import("./access-control"), "AccessControl
 const ReportCenter = lazyNamed(() => import("./reports"), "ReportCenter");
 const DataManagement = lazyNamed(() => import("./data-reset"), "DataManagement");
 const HelpCenter = lazyNamed(() => import("./help"), "HelpCenter");
+const ClergyRegistry = lazyNamed(() => import("./clergy-registry"), "ClergyRegistry");
+const ParishTeam = lazyNamed(() => import("./parish-team"), "ParishTeam");
+const ParishTeamButton = lazyNamed(() => import("./parish-team"), "ParishTeamButton");
+const Bookings = lazyNamed(() => import("./bookings"), "Bookings");
+const BookingsWidget = lazyNamed(() => import("./bookings"), "BookingsWidget");
+const CentralBookings = lazyNamed(() => import("./bookings"), "CentralBookings");
+const PrinterSettings = lazyNamed(() => import("./bookings"), "PrinterSettings");
 export const roleLabels: Record<string, string> = {
   platform_admin: "Super administrator",
   archdiocese_admin: "Archdiocese administrator",
+  archdiocese_staff: "Archdiocese office staff",
   forane_admin: "Forane administrator",
   admin: "Parish administrator",
   priest: "Priest",
@@ -164,6 +178,8 @@ const icons: Record<string, any> = {
   "Unit home": House,
   "Parish calendar": CalendarDays,
   "Parish clergy": UserRound,
+  "Trustees & staff": Handshake,
+  "Bookings & receipts": ReceiptText,
   Catechism: GraduationCap,
   "Learn Vestry": LifeBuoy,
 };
@@ -186,6 +202,8 @@ const navGroups = [
       ["Unit home", "unit.home"],
       ["Parish calendar", "calendar.view"],
       ["Parish clergy", "clergy.view"],
+      ["Trustees & staff", "team.view"],
+      ["Bookings & receipts", "bookings.view"],
       ["Catechism", "catechism.view"],
     ],
   },
@@ -228,6 +246,48 @@ const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
+/**
+ * Sidebar selection highlight: one gold pill that glides to the active menu item.
+ * It measures the active item inside the (scrollable) navigation, so it follows scrolling,
+ * resizing and menu changes; reduced-motion users get an instant move.
+ */
+function NavGlider({ active }: { active: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const nav = ref.current?.parentElement;
+    if (!nav) return;
+    const measure = () => {
+      const a = nav.querySelector<HTMLElement>(".nav-item.active");
+      const next = a && a.offsetHeight ? { x: a.offsetLeft, y: a.offsetTop, w: a.offsetWidth, h: a.offsetHeight } : null;
+      setBox((b) =>
+        (b && next && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h) || (!b && !next) ? b : next,
+      );
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(nav);
+    const mo = new MutationObserver(measure);
+    mo.observe(nav, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+    return () => {
+      ro?.disconnect();
+      mo.disconnect();
+    };
+  }, [active]);
+  useEffect(() => {
+    ref.current?.parentElement?.classList.toggle("has-glider", Boolean(box));
+    if (box && !ready) requestAnimationFrame(() => setReady(true));
+  }, [box, ready]);
+  return (
+    <span
+      ref={ref}
+      aria-hidden="true"
+      className={"nav-glider" + (box ? " on" : "") + (ready ? " ready" : "")}
+      style={box ? { transform: `translate3d(${box.x}px, ${box.y}px, 0)`, width: box.w, height: box.h } : undefined}
+    />
+  );
+}
 function App() {
   const [session, setSession] = useState<Row | null>(null),
     [initial, setInitial] = useState(true),
@@ -331,7 +391,7 @@ function App() {
           ? session.user.permissions.includes("members.view") &&
             !["unit_president", "catechism_head", "catechism_teacher"].includes(session.user.role)
           : session.user.permissions.includes(p),
-    platform = ["platform_admin", "archdiocese_admin", "forane_admin"].includes(
+    platform = ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(
       session.user.role,
     ),
     current = session.mfa_required || session.must_change_password
@@ -351,7 +411,18 @@ function App() {
             "Reports",
             "Data management",
             "Learn Vestry",
-          ].includes(page)
+            "Priests & religious",
+            "Bookings & receipts",
+            "Receipt printers",
+          ].filter((p) =>
+            ["Certificate templates", "Access control"].includes(p)
+              ? ["platform_admin", "archdiocese_admin"].includes(session.user.role)
+              : p === "Data management" || p === "Receipt printers"
+                ? session.user.role === "platform_admin"
+                : p === "Priests & religious"
+                  ? session.user.permissions.includes("clergy_registry.view")
+                  : true,
+          ).includes(page)
         ? session.user.role === "forane_admin"
           ? "Forane dashboard"
           : "Platform"
@@ -375,9 +446,11 @@ function App() {
     if (platform && !session.tenant)
       return (
         ["Platform", "Reports", "Catechism", "Forane activities"].includes(name) ||
+        (name === "Priests & religious" && session.user.permissions.includes("clergy_registry.view")) ||
         (name === "Foranes" && session.user.role !== "forane_admin") ||
         (["Certificate templates", "Access control"].includes(name) && session.user.role !== "forane_admin") ||
-        (name === "Data management" && session.user.role === "platform_admin")
+        (name === "Bookings & receipts" && session.user.permissions.includes("bookings.view")) ||
+        (["Data management", "Receipt printers"].includes(name) && session.user.role === "platform_admin")
       );
     if (name === "Approvals") return can("registers.approve");
     return navGroups.some((g) => g.items.some(([n, p]) => n === name && can(p) && moduleOn(n)));
@@ -427,6 +500,7 @@ function App() {
             <LockKeyhole size={14} />
           </div>
           <nav aria-label="Main navigation">
+            <NavGlider active={current} />
             {platform && (
               <button
                 className={
@@ -480,6 +554,15 @@ function App() {
                 Forane activities
               </button>
             )}
+            {platform && !session.tenant && session.user.permissions.includes("clergy_registry.view") && (
+              <button
+                className={"nav-item " + (current === "Priests & religious" ? "active" : "")}
+                onClick={() => navigate("Priests & religious")}
+              >
+                <UsersRound size={19} />
+                Priests &amp; religious
+              </button>
+            )}
             {["platform_admin", "archdiocese_admin"].includes(session.user.role) && !session.tenant && (
               <>
                 <button
@@ -511,6 +594,18 @@ function App() {
               <button className={"nav-item " + (current === "Reports" ? "active" : "")} onClick={() => navigate("Reports")}>
                 <ChartNoAxesCombined size={19} />
                 Reports
+              </button>
+            )}
+            {platform && !session.tenant && session.user.permissions.includes("bookings.view") && (
+              <button className={"nav-item " + (current === "Bookings & receipts" ? "active" : "")} onClick={() => navigate("Bookings & receipts")}>
+                <ReceiptText size={19} />
+                Bookings &amp; receipts
+              </button>
+            )}
+            {session.user.role === "platform_admin" && !session.tenant && (
+              <button className={"nav-item " + (current === "Receipt printers" ? "active" : "")} onClick={() => navigate("Receipt printers")}>
+                <Printer size={19} />
+                Receipt printers
               </button>
             )}
             {session.user.role === "platform_admin" && !session.tenant && (
@@ -679,6 +774,12 @@ function App() {
               <ParishCalendar />
             ) : current === "Parish clergy" ? (
               <ParishClergy />
+            ) : current === "Trustees & staff" ? (
+              <ParishTeam />
+            ) : current === "Bookings & receipts" ? (
+              platform && !session.tenant ? <CentralBookings /> : <Bookings />
+            ) : current === "Receipt printers" ? (
+              <PrinterSettings />
             ) : current === "Catechism" ? (
               <Catechism />
             ) : current === "Overview" ? (
@@ -702,6 +803,8 @@ function App() {
               <ReportCenter />
             ) : current === "Data management" ? (
               <DataManagement />
+            ) : current === "Priests & religious" ? (
+              <ClergyRegistry />
             ) : current === "Learn Vestry" ? (
               <HelpCenter available={pageAvailable} />
             ) : current === "Administration" ? (
@@ -995,6 +1098,11 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
           </button>
         </section>
       </div>
+      {can("bookings.view") && session.modules?.bookings !== false && (
+        <React.Suspense fallback={<section className="panel"><Loading /></section>}>
+          <BookingsWidget />
+        </React.Suspense>
+      )}
       <div className="dashboard-lower calendar-row">
         {can("calendar.view") && (
           <React.Suspense fallback={<section className="panel"><Loading /></section>}>
@@ -5275,6 +5383,11 @@ function ForaneDashboard({ id, onBack }: { id?: string; onBack?: () => void }) {
           </div>
         ))}
       </div>
+      {session.user.permissions.includes("bookings.view") && (
+        <React.Suspense fallback={null}>
+          <CentralBookings compact foraneId={f.id} />
+        </React.Suspense>
+      )}
       <div className="forane-work-grid">
         <section className="panel forane-section">
           <div className="forane-section-heading">
@@ -5373,7 +5486,8 @@ function ForaneDashboard({ id, onBack }: { id?: string; onBack?: () => void }) {
                   <td>{fmt(p.units)}</td>
                   <td>{fmt(p.households)}</td>
                   <td>{fmt(p.members)}</td>
-                  <td>
+                  <td className="row-actions">
+                    <ParishTeamButton parish={p} />
                     <Button
                       className="secondary"
                       onClick={() => {
@@ -6522,7 +6636,8 @@ function Platform() {
                       )}
                     </select>
                   </td>
-                  <td>
+                  <td className="row-actions">
+                    <ParishTeamButton parish={t} />
                     <Button
                       className="secondary"
                       onClick={() => {
@@ -6547,6 +6662,11 @@ function Platform() {
         )}
         <Pagination data={data} page={page} setPage={setPage} />
       </section>
+      {session.user.permissions.includes("bookings.view") && (
+        <React.Suspense fallback={null}>
+          <CentralBookings compact />
+        </React.Suspense>
+      )}
       {session.user.role === "platform_admin" && <CentralAccounts />}
       {create && (
         <ParishProvisionForm
@@ -6593,15 +6713,19 @@ function Platform() {
     </>
   );
 }
+/** Central-office write with the oversight banner's reason, or a descriptive fallback. */
+const centralWrite = (method: string, path: string, body: unknown, reason: string) =>
+  api(path, { method, body: JSON.stringify(body), headers: { "X-Change-Reason": (getChangeReason() || reason).slice(0, 500) } });
 function CentralAccounts() {
   const { data, error, reload } = useData("/archdiocese/users");
   const [create, setCreate] = useState(false),
+    [perms, setPerms] = useState<Row | null>(null),
     [err, setErr] = useState("");
   return (
     <section className="panel central-accounts">
       <SectionHeading
         title="Archdiocese access"
-        description="Archdiocese administrators oversee the parishes assigned to their archdiocese."
+        description="Archdiocese administrators oversee their parishes. Archdiocese office staff enter details on behalf of the archdiocese, with the permissions you allow; by default they cannot delete or archive anything."
         action={
           <Button className="secondary" onClick={() => setCreate(true)}>
             Add archdiocese user
@@ -6609,13 +6733,14 @@ function CentralAccounts() {
         }
       />
       <ErrorBox error={error || err} />
-      <div className="table-scroll">
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="Archdiocese accounts">
         <table>
           <thead>
             <tr>
               <th>NAME</th>
               <th>LOGIN EMAIL</th>
               <th>ROLE</th>
+              <th>ARCHDIOCESE</th>
               <th>ACCESS</th>
             </tr>
           </thead>
@@ -6624,26 +6749,37 @@ function CentralAccounts() {
               <tr key={u.id}>
                 <td>{u.name}</td>
                 <td>{u.email}</td>
-                <td>{u.role.replaceAll("_", " ")}</td>
                 <td>
-                  {u.role === "archdiocese_admin" ? (
-                    <Button
-                      className="secondary"
-                      onClick={async () => {
-                        try {
-                          await patch("/archdiocese/users/" + u.id, {
-                            active: !u.active,
-                          });
-                          reload();
-                        } catch (e: any) {
-                          setErr(e.message);
-                        }
-                      }}
-                    >
-                      {u.active ? "Disable" : "Enable"}
-                    </Button>
-                  ) : (
+                  {roleLabels[u.role] || u.role}
+                  {u.role === "archdiocese_staff" && (u.permissions?.length || u.denied_permissions?.length) ? (
+                    <small className="muted"> · custom permissions</small>
+                  ) : null}
+                </td>
+                <td>{u.archdiocese || "All"}</td>
+                <td className="row-actions">
+                  {u.role === "platform_admin" ? (
                     "Super administrator"
+                  ) : (
+                    <>
+                      {u.role === "archdiocese_staff" && (
+                        <Button className="secondary" onClick={() => setPerms(u)}>
+                          Permissions
+                        </Button>
+                      )}
+                      <Button
+                        className="secondary"
+                        onClick={async () => {
+                          try {
+                            await centralWrite("PATCH", "/archdiocese/users/" + u.id, { active: !u.active }, `${u.active ? "Disable" : "Enable"} archdiocese account ${u.email}`);
+                            reload();
+                          } catch (e: any) {
+                            setErr(e.message);
+                          }
+                        }}
+                      >
+                        {u.active ? "Disable" : "Enable"}
+                      </Button>
+                    </>
                   )}
                 </td>
               </tr>
@@ -6651,20 +6787,9 @@ function CentralAccounts() {
           </tbody>
         </table>
       </div>
-      {create && (
-        <SimpleForm
-          title="Add archdiocese administrator"
-          path="/archdiocese/users"
-          defaults={{ archdiocese_id: data?.archdioceses?.[0]?.id }}
-          fields={[
-            ["name", "Full name"],
-            ["email", "Login email", "email"],
-            [
-              "password",
-              "Initial password (at least 14 characters)",
-              "password",
-            ],
-          ]}
+      {create && data && (
+        <CentralAccountForm
+          archdioceses={data.archdioceses}
           onClose={() => setCreate(false)}
           onSaved={() => {
             setCreate(false);
@@ -6672,7 +6797,167 @@ function CentralAccounts() {
           }}
         />
       )}
+      {perms && data && (
+        <StaffPermissions
+          user={perms}
+          defaults={data.staff_defaults}
+          adjustable={data.staff_adjustable}
+          onClose={() => setPerms(null)}
+          onSaved={() => {
+            setPerms(null);
+            reload();
+          }}
+        />
+      )}
     </section>
+  );
+}
+function CentralAccountForm({ archdioceses, onClose, onSaved }: { archdioceses: Row[]; onClose: () => void; onSaved: () => void }) {
+  const [v, setV] = useState<Row>({ role: "archdiocese_staff", archdiocese_id: archdioceses[0]?.id || "", name: "", email: "", password: "" });
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  return (
+    <Modal title="Add archdiocese user" onClose={onClose}>
+      <form
+        className="modal-body"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await centralWrite("POST", "/archdiocese/users", v, `Create archdiocese account ${v.email}`);
+            onSaved();
+          } catch (e: any) {
+            setError(e.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <ErrorBox error={error} />
+        <div className="segmented" role="radiogroup" aria-label="Account type">
+          {[
+            ["archdiocese_staff", "Office staff"],
+            ["archdiocese_admin", "Administrator"],
+          ].map(([k, label]) => (
+            <button key={k} type="button" role="radio" aria-checked={v.role === k} className={v.role === k ? "selected" : ""} onClick={() => setV({ ...v, role: k })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted small-print">
+          {v.role === "archdiocese_staff"
+            ? "Office staff enter churches, foranes, priests and religious and other details for the archdiocese. They cannot delete or archive records, approve sacraments or manage logins unless you allow it."
+            : "Administrators oversee every parish of the archdiocese, choose certificate templates and control access."}
+        </p>
+        <div className="form-grid">
+          <Field label="Full name">
+            <input required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
+          </Field>
+          <Field label="Login email">
+            <input required type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />
+          </Field>
+          <Field label="Archdiocese">
+            <select value={v.archdiocese_id} onChange={(e) => setV({ ...v, archdiocese_id: e.target.value })}>
+              {archdioceses.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Initial password (14+ characters)" hint={v.role === "archdiocese_staff" ? "Office staff choose their own password at first sign-in." : "Share it privately; they can change it in My account."}>
+            <input required type="password" minLength={14} autoComplete="new-password" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
+          </Field>
+        </div>
+        <div className="modal-actions">
+          <Button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button className="primary" busy={busy}>
+            Create account
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+/** Super administrator: grant or remove individual permissions for one archdiocese staff account. */
+function StaffPermissions({ user, defaults, adjustable, onClose, onSaved }: { user: Row; defaults: string[]; adjustable: string[]; onClose: () => void; onSaved: () => void }) {
+  const [granted, setGranted] = useState<string[]>(user.permissions || []);
+  const [denied, setDenied] = useState<string[]>(user.denied_permissions || []);
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const groups = adjustable.reduce<Record<string, string[]>>((g, p) => {
+    const k = p.split(".")[0];
+    (g[k] = g[k] || []).push(p);
+    return g;
+  }, {});
+  const state = (p: string) => (denied.includes(p) ? "denied" : granted.includes(p) ? "granted" : defaults.includes(p) ? "default" : "none");
+  const toggle = (p: string) => {
+    const st = state(p);
+    if (st === "default") setDenied([...denied, p]);
+    else if (st === "denied") setDenied(denied.filter((x) => x !== p));
+    else if (st === "none") setGranted([...granted, p]);
+    else setGranted(granted.filter((x) => x !== p));
+  };
+  const label = (p: string) => (p === "content.delete" ? "delete & archive" : p.split(".")[1].replaceAll("_", " "));
+  return (
+    <Modal title={`Permissions for ${user.name}`} subtitle="Archdiocese office staff" onClose={onClose} wide>
+      <div className="modal-body">
+        <ErrorBox error={error} />
+        <p className="muted small-print">
+          Green chips are allowed. Click a default permission to remove it; click a grey one to grant it. “Content · delete & archive” lets this person delete records and archive parishes or foranes.
+        </p>
+        <div className="perm-groups staff-perms">
+          {Object.entries(groups).map(([g, list]) => (
+            <div key={g} className="perm-group">
+              <h3>{g.replaceAll("_", " ")}</h3>
+              <div className="perm-chips">
+                {list.map((p) => {
+                  const st = state(p);
+                  return (
+                    <button key={p} type="button" className={"perm-chip " + st} aria-pressed={st === "default" || st === "granted"} onClick={() => toggle(p)}>
+                      {label(p)}
+                      {st === "granted" && <em>added</em>}
+                      {st === "denied" && <em>removed</em>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="modal-actions">
+          <Button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setGranted([]);
+              setDenied([]);
+            }}
+          >
+            Reset to defaults
+          </Button>
+          <Button
+            className="primary"
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await centralWrite("PATCH", "/archdiocese/users/" + user.id, { permissions: granted, denied_permissions: denied }, `Update permissions of ${user.email}`);
+                onSaved();
+              } catch (e: any) {
+                setError(e.message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Save permissions
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 function Alerts() {

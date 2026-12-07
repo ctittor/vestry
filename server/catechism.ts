@@ -47,6 +47,8 @@ type Scope = { teacherId: string | null; classes: string[] | null };
  */
 async function scopeOf(db: DB, req: Request): Promise<Scope> {
   if (allowed(req.user, "catechism.manage")) return { teacherId: null, classes: null };
+  // View-only roles (for example the auditor) see every class and can change none.
+  if (!allowed(req.user, "catechism.teach")) return { teacherId: null, classes: [] };
   const teacher = (
     await db.query("SELECT id FROM catechism_teachers WHERE user_id=$1 AND status='active'", [req.user.id])
   ).rows[0];
@@ -194,7 +196,7 @@ router.get("/catechism/summary", async (req, res) => {
                LEFT JOIN catechism_enrollments e ON e.id=m.enrollment_id
                WHERE x.year_id=$1 AND ($2::uuid[] IS NULL OR e.class_id=ANY($2::uuid[]) OR m.exam_id IS NULL)
                GROUP BY x.id ORDER BY x.exam_date DESC NULLS LAST,x.created_at DESC LIMIT 6`,
-              [year.id, scope.classes],
+              [year.id, scope.teacherId ? scope.classes : null],
             )
           ).rows
         : [];

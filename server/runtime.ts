@@ -74,6 +74,7 @@ export function requiresMfa(user: {
       "priest",
       "platform_admin",
       "archdiocese_admin",
+      "archdiocese_staff",
       "forane_admin",
     ].includes(user.role) &&
     !user.mfa_enabled

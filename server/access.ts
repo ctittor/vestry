@@ -218,7 +218,7 @@ function accountScope(req: Request) {
   return req.user.role === "platform_admin"
     ? { sql: "true", params: [] as unknown[] }
     : {
-        sql: "(u.tenant_id IN (SELECT id FROM tenants WHERE archdiocese_id=$1) OR (u.role IN ('archdiocese_admin','forane_admin') AND u.archdiocese_id=$1))",
+        sql: "(u.tenant_id IN (SELECT id FROM tenants WHERE archdiocese_id=$1) OR (u.role IN ('archdiocese_admin','archdiocese_staff','forane_admin') AND u.archdiocese_id=$1))",
         params: [req.user.archdiocese_id] as unknown[],
       };
 }

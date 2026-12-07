@@ -5,6 +5,7 @@
 export type GuideRole =
   | "platform_admin"
   | "archdiocese_admin"
+  | "archdiocese_staff"
   | "forane_admin"
   | "admin"
   | "priest"
@@ -19,6 +20,7 @@ export type GuideRole =
 export const roleGuideLabels: Record<GuideRole, { label: string; summary: string }> = {
   platform_admin: { label: "Super administrator", summary: "Runs the whole system: every archdiocese, parish and account, plus data management." },
   archdiocese_admin: { label: "Archdiocese administrator", summary: "Oversees all parishes of the archdiocese, chooses certificate templates and controls access." },
+  archdiocese_staff: { label: "Archdiocese office staff", summary: "Enters churches, foranes, priests and religious and other details for the archdiocese, with the access the super administrator allows." },
   forane_admin: { label: "Forane administrator", summary: "Oversees the parishes of one forane and coordinates forane activities." },
   admin: { label: "Parish administrator", summary: "Sets up the parish, manages staff accounts and oversees every module." },
   priest: { label: "Parish priest", summary: "Approves register entries, signs certificates and oversees parish records." },
@@ -44,7 +46,7 @@ export type Guide = {
 };
 
 const parishStaff: GuideRole[] = ["admin", "priest", "secretary", "clerk"];
-const central: GuideRole[] = ["platform_admin", "archdiocese_admin", "forane_admin"];
+const central: GuideRole[] = ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"];
 
 export const guides: Guide[] = [
   {
@@ -190,7 +192,7 @@ export const guides: Guide[] = [
     summary: "Find a report, refine it and download it as Excel or PDF.",
     module: "Reports",
     page: "Reports",
-    roles: ["platform_admin", "archdiocese_admin", "forane_admin", "admin", "priest", "secretary", "auditor", "unit_president", "catechism_head", "catechism_teacher"],
+    roles: ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin", "admin", "priest", "secretary", "auditor", "unit_president", "catechism_head", "catechism_teacher"],
     steps: [
       { title: "Open Reports", detail: "Choose Reports in the menu. Reports are grouped: registers, members, certificates, archive, clergy and calendar, catechism and oversight." },
       { title: "Pick a report", detail: "Choose a report on the left (or from the list on a phone). It opens on the right with totals and a table." },
@@ -224,6 +226,80 @@ export const guides: Guide[] = [
       { title: "Add the parish priest", detail: "Open Parish clergy and choose Add the parish priest (or Add clergy)." },
       { title: "Fill in the details", detail: "Title, name, role, diocese or congregation, contact details, dates of service and a photo." },
       { title: "Keep history", detail: "When a priest leaves, set the end date instead of deleting him; the directory keeps past clergy." },
+    ],
+  },
+  {
+    id: "parish-team",
+    title: "Keep the list of trustees and staff",
+    summary: "Trustees, administrators, office staff, the parish council and committees.",
+    module: "Trustees & staff",
+    page: "Trustees & staff",
+    roles: ["admin", "priest", "secretary"],
+    steps: [
+      { title: "Open Trustees & staff", detail: "The page groups everyone serving the parish: trustees, administrators, office staff, parish council and committees." },
+      { title: "Add a person", detail: "Choose Add to the team, pick the group, then type the position (suggestions appear) and name. Link a parish member to fill the name and phone." },
+      { title: "Record the term", detail: "Enter the term dates, contact details and a photo. Use the order number to decide who appears first." },
+      { title: "End a term", detail: "When the term ends choose End term; the person moves to Former and the history stays." },
+      { title: "Seen by the archdiocese", detail: "The archdiocese and forane offices see the current team in your church details, so keep it up to date." },
+    ],
+    tip: "Unit presidents and catechism staff do not see this list.",
+  },
+  {
+    id: "bookings",
+    title: "Book a Mass, Nercha, offering or ceremony and give a receipt",
+    summary: "Record the booking in the detail entry form, mark the payment when it is received and print the receipt.",
+    module: "Bookings & receipts",
+    page: "Bookings & receipts",
+    roles: ["admin", "priest", "secretary", "clerk"],
+    steps: [
+      { title: "Choose New booking", detail: "Open Bookings & receipts and choose New booking, then the type: Holy Mass intention, Nercha, offering, Oppees, baptism, marriage, funeral, blessing, novena, hall or another type of your parish." },
+      { title: "Enter the details", detail: "Find the member (or type the devotee's name), choose the church or sub-parish, the date and time, and fill in what the type asks for, such as the intention or the name of the departed. Vestry tells you when other intentions are already booked for the same Mass." },
+      { title: "Payment received now?", detail: "Tick Payment received now, choose cash, UPI, cheque, bank transfer or card and enter the reference. Otherwise save the booking: it is listed as Payment due and you can print a booking slip." },
+      { title: "Mark the payment later", detail: "Open the booking and choose Mark payment received. Vestry gives the next receipt number of the financial year (RC/2026-27/00001…) and the receipt shows PAID with the mode and date." },
+      { title: "Print the receipt", detail: "Choose Print receipt. The receipt is laid out for your parish's printer (thermal roll, A5, A4 or A4 with counterfoil). Reprints are marked DUPLICATE." },
+      { title: "After the Mass", detail: "Use Mark as offered once the Mass or ceremony has taken place. Mistakes are never deleted: cancel the booking with a reason (parish priest, administrator or secretary)." },
+    ],
+    tip: "The dashboard shows today's, this month's and this year's collections for the whole parish or each sub-parish. A receipted amount can never be changed.",
+  },
+  {
+    id: "booking-settings",
+    title: "Set up booking types and sub-parishes",
+    summary: "Decide what can be booked, the suggested amounts, the details asked and the chapels that take their own bookings.",
+    module: "Bookings & receipts",
+    page: "Bookings & receipts",
+    roles: ["admin", "priest"],
+    steps: [
+      { title: "Open the settings", detail: "In Bookings & receipts choose Types, sub-parishes & printer." },
+      { title: "Adjust booking types", detail: "Edit a type to change its name, the receipt title, the suggested amount and which details are asked (and which are required). Add types for local devotions such as feast Prasudhenthi." },
+      { title: "Add sub-parishes", detail: "Add each sub-parish, chapel or mission station. Every booking can be recorded for one of them, and each gets its own dashboard and collections." },
+      { title: "Check the printer", detail: "The receipt printer chosen by the super administrator is shown here, for the parish and each sub-parish." },
+    ],
+  },
+  {
+    id: "receipt-printers",
+    title: "Choose receipt printers",
+    summary: "Keep the printer profiles and choose the default printer of each archdiocese, forane, parish and sub-parish.",
+    module: "Receipt printers",
+    page: "Receipt printers",
+    roles: ["platform_admin"],
+    steps: [
+      { title: "Add the printers in use", detail: "In Receipt printers choose Add printer: give it a name, the paper (80 mm or 58 mm thermal roll, A5, A4, or A4 with an office counterfoil), the number of copies and the footer message." },
+      { title: "Check the layout", detail: "Open Sample receipt and Booking slip to see exactly what will be printed." },
+      { title: "Choose defaults", detail: "Choose a printer for the archdiocese, for a forane, then for any parish or sub-parish that differs. The most specific choice applies: sub-parish, parish, forane, archdiocese, system default." },
+      { title: "One-click printing", detail: "On each office computer set the counter printer as the default printer, so staff only press Print." },
+    ],
+  },
+  {
+    id: "central-bookings",
+    title: "Follow bookings and collections across parishes",
+    summary: "Collections, dues and recent bookings of every parish and sub-parish you oversee.",
+    module: "Bookings & receipts",
+    page: "Bookings & receipts",
+    roles: central,
+    steps: [
+      { title: "Open Bookings & receipts", detail: "The page totals receipts, collections and dues for the financial year, by parish and by kind." },
+      { title: "Filter", detail: "Choose a forane, parish, kind, status or dates. Select a parish row to see its church and each sub-parish." },
+      { title: "Open a parish", detail: "Choose Open parish to see that parish's full booking register and dashboards." },
     ],
   },
   {
@@ -294,10 +370,41 @@ export const guides: Guide[] = [
     steps: [
       { title: "Open the parish directory", detail: "See every parish in your jurisdiction with members, households, units and staff." },
       { title: "Open a parish", detail: "Open a parish to view its records. Changes made from the central office need a reason, which is recorded." },
+      { title: "See each parish's team", detail: "Choose Team beside a parish, or open it in the Church directory, to see its trustees, office staff, council and committees." },
       { title: "Work with foranes", detail: "Foranes groups parishes; forane administrators see their own forane dashboard." },
       { title: "Coordinate activities", detail: "Forane activities sends a task to several parishes and tracks each parish's response." },
       { title: "Download statistics", detail: "Reports → Parish statistics and Catechism across parishes give the whole picture in Excel or PDF." },
     ],
+  },
+  {
+    id: "clergy-register",
+    title: "Keep the register of priests and religious",
+    summary: "Record every priest, deacon and religious sister or brother of the archdiocese.",
+    module: "Priests & religious",
+    page: "Priests & religious",
+    roles: ["platform_admin", "archdiocese_admin", "archdiocese_staff"],
+    steps: [
+      { title: "Open Priests & religious", detail: "The register lists everyone with their current posting. The cards at the top count priests, deacons, religious and parishes without a parish priest." },
+      { title: "Add a person", detail: "Choose Add priest or religious. Pick the kind (priest, deacon, bishop, religious sister or brother); a register number such as PR-0006 or RS-0003 is given automatically." },
+      { title: "Fill in the details", detail: "Ordination or profession dates, congregation or diocese, feast day, native parish, languages and contact details." },
+      { title: "Keep the status current", detail: "Use the status for retirement, leave, studies, service abroad or death. People are never deleted once they have served; their history stays." },
+    ],
+  },
+  {
+    id: "clergy-transfers",
+    title: "Appoint and transfer priests and religious",
+    summary: "Assign people to parishes or other places, transfer them and fill vacancies.",
+    module: "Priests & religious",
+    page: "Priests & religious",
+    roles: ["platform_admin", "archdiocese_admin", "archdiocese_staff"],
+    steps: [
+      { title: "Open a person", detail: "Choose someone in the register to see their current assignments and service history." },
+      { title: "New appointment", detail: "Choose a parish (or another place such as a convent, seminary or office), the role, the date and the order number." },
+      { title: "Transfer", detail: "On a current assignment choose Transfer, then the new posting. The old posting ends the day before and both parishes' clergy lists update at once." },
+      { title: "Fill vacancies", detail: "Vacancies lists parishes without a parish priest; choose Appoint and pick a priest." },
+      { title: "End an assignment", detail: "For retirement, studies, leave or death choose End, give the last day and update the person's status." },
+    ],
+    tip: "If a parish already has a parish priest, Vestry asks before replacing him.",
   },
   {
     id: "templates",
@@ -326,6 +433,7 @@ export const guides: Guide[] = [
       { title: "Edit register fields", detail: "On Register fields, change a form's fields and Publish to all churches; old entries keep their version." },
       { title: "Edit value lists", detail: "On Value lists, change the choices offered in forms, such as clergy titles or certificate purposes." },
       { title: "Help people sign in", detail: "On Accounts & passwords, reset a password (a temporary password is shown once) or deactivate an account." },
+      { title: "Office staff (super administrator)", detail: "In the Parish directory under Archdiocese access, add office staff and use Permissions to decide what each may do. Staff cannot delete or archive unless you allow it." },
     ],
   },
   {
@@ -368,6 +476,9 @@ export const glossary: { module: string; what: string; who: string }[] = [
   { module: "Reports", what: "Every report on screen and as Excel or PDF downloads.", who: "Everyone, per role" },
   { module: "Parish calendar", what: "Mass timings, feasts, celebrations and events.", who: "Everyone" },
   { module: "Parish clergy", what: "The parish priest, vicars and every priest who has served.", who: "Everyone" },
+  { module: "Trustees & staff", what: "Trustees, administrators, office staff, parish council and committees, with terms, contacts and photos; shown to the archdiocese and forane.", who: "Parish administrator, priest, secretary" },
+  { module: "Bookings & receipts", what: "Holy Mass intentions, Nercha, offerings, Oppees, sacraments, ceremonies and functions with manual payment, numbered receipts and dashboards for the parish and each sub-parish.", who: "Parish office, priest; archdiocese and forane view" },
+  { module: "Receipt printers", what: "Printer profiles (thermal roll, A5, A4, A4 with counterfoil) and the default printer of each archdiocese, forane, parish and sub-parish.", who: "Super administrator" },
   { module: "Catechism", what: "Academic years, classes, teachers, students, attendance, exams, marks and textbooks.", who: "Catechism head and teachers" },
   { module: "Unit home", what: "A unit president's view of their own families and members.", who: "Unit presidents" },
   { module: "Administration", what: "Church profile, staff accounts and roles, organisation and register forms.", who: "Parish administrator" },
@@ -375,6 +486,7 @@ export const glossary: { module: string; what: string; who: string }[] = [
   { module: "Church directory", what: "A searchable directory of churches with public details.", who: "Everyone" },
   { module: "Parish directory & foranes", what: "The central view of every parish and forane in the jurisdiction.", who: "Central offices" },
   { module: "Forane activities", what: "Tasks sent to several parishes with each parish's progress.", who: "Central offices, parishes" },
+  { module: "Priests & religious", what: "The archdiocese register of priests, deacons and religious, with appointments, transfers and vacancies.", who: "Archdiocese office" },
   { module: "Certificate templates", what: "Ten designs per certificate; the archdiocese selects one for all parishes.", who: "Archdiocese, super admin" },
   { module: "Access control", what: "Module switches, role permissions, register fields, value lists and account resets.", who: "Archdiocese, super admin" },
   { module: "Data management", what: "Independent clearing of church content or catechism content, with three-step confirmation.", who: "Super administrator" },
@@ -388,6 +500,8 @@ export const faqs: { q: string; a: string }[] = [
   { q: "Where do the church name and address on certificates come from?", a: "From Certificates → Templates & letterhead, kept by the parish administrator." },
   { q: "What happens to my data when an administrator resets my password?", a: "Nothing. Only the password changes; you are signed out and choose a new password at the next sign-in." },
   { q: "Can I use Vestry on my phone?", a: "Yes. Every screen works on phones and tablets; open the menu with the button at the top left." },
+  { q: "A receipt has a wrong amount. Can I correct it?", a: "No. A receipted payment is final. Cancel the booking with the reason (the receipt is kept, marked CANCELLED) and book again with the right amount." },
+  { q: "The receipt does not print on the counter printer.", a: "In the print window choose the counter printer, or make it the computer's default printer. The super administrator chooses the paper size for your parish in Receipt printers." },
   { q: "Why does a report ask for a purpose?", a: "Reports with personal details record why they were opened or downloaded, to protect members' privacy." },
 ];
 

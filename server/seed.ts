@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { ensureTypes, nextNumber } from "./bookings.js";
 import { hash } from "@node-rs/argon2";
 import { pool, scoped } from "./db.js";
 import { seedSchemas } from "./app.js";
@@ -10,8 +11,153 @@ const password = process.env.SEED_PASSWORD;
 if (!password || password.length < 14)
   throw new Error("Set a private SEED_PASSWORD with at least 14 characters.");
 const passwordHash = await hash(password);
+// Synthetic archdiocese register of priests and religious, with appointments and one transfer. Idempotent.
+async function seedClergyRegistry() {
+  await officeScoped({ role: "platform_admin" }, async (db) => {
+    const aid = (await db.query("SELECT default_archdiocese() AS id")).rows[0].id;
+    if (!aid || (await db.query("SELECT 1 FROM clergy_registry WHERE archdiocese_id=$1 LIMIT 1", [aid])).rowCount) return;
+    const stmary = (await db.query("SELECT id FROM tenants WHERE code='STMARY'")).rows[0]?.id;
+    const stjoseph = (await db.query("SELECT id FROM tenants WHERE code='STJOSEPH'")).rows[0]?.id;
+    const person = async (no: string, kind: string, title: string, name: string, extra: Record<string, string> = {}) =>
+      (
+        await db.query(
+          `INSERT INTO clergy_registry(archdiocese_id,registry_no,kind,title,name,religious_name,incardination,congregation,birth_date,ordination_date,
+             profession_date,final_profession_date,feast_day,native_parish,languages,phone,email,status,notes)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'Malayalam, English',$15,$16,$17,'Synthetic demonstration record.') RETURNING *`,
+          [
+            aid, no, kind, title, name, extra.religious_name || "", extra.incardination || "diocesan", extra.congregation || "",
+            extra.birth_date || null, extra.ordination_date || null, extra.profession_date || null, extra.final_profession_date || null,
+            extra.feast_day || "", extra.native_parish || "", `+91 90000 1${no.slice(-3)}`, `${name.split(" ")[0].toLowerCase()}.${no.toLowerCase()}@registry.example`,
+            extra.status || "active",
+          ],
+        )
+      ).rows[0];
+    const assign = async (p: any, tenant: string | null, place: string, role: string, start: string, end: string | null, reason: string | null, order = "") =>
+      (
+        await db.query(
+          "INSERT INTO clergy_assignments(archdiocese_id,clergy_id,tenant_id,place,role,start_date,end_date,status,ended_reason,order_no) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",
+          [aid, p.id, tenant, place, role, start, end, end ? "completed" : "current", reason, order],
+        )
+      ).rows[0];
+    /** Link an existing parish clergy row (seeded by the parish) to the register, as an archdiocese appointment. */
+    const link = async (tenant: string, name: string, p: any, a: any) => {
+      await db.query("SELECT set_config('app.tenant_id',$1,true)", [tenant]);
+      const pc = (await db.query("UPDATE parish_clergy SET registry_id=$2,assignment_id=$3 WHERE name=$1 AND status='current' RETURNING id", [name, p.id, a.id])).rows[0];
+      await db.query("SELECT set_config('app.tenant_id','',true)");
+      if (pc) await db.query("UPDATE clergy_assignments SET parish_clergy_id=$2 WHERE id=$1", [a.id, pc.id]);
+    };
+    const daniel = await person("PR-0001", "priest", "Rev. Fr.", "Daniel Thomas", { birth_date: "1978-03-12", ordination_date: "2005-12-28", feast_day: "Synthetic feast day", native_parish: "Synthetic home parish" });
+    const joel = await person("PR-0002", "priest", "Rev. Fr.", "Joel Mathew", { birth_date: "1990-07-02", ordination_date: "2019-12-30" });
+    const antony = await person("PR-0003", "priest", "Rev. Fr.", "Antony Varghese", { birth_date: "1985-01-20", ordination_date: "2012-12-27" });
+    const paul = await person("PR-0004", "priest", "Rev. Fr.", "Paul Kurian", { birth_date: "1949-11-05", ordination_date: "1975-12-21", status: "retired" });
+    await person("PR-0005", "priest", "Rev. Fr.", "George Pallikunnel", { birth_date: "1988-09-14", ordination_date: "2016-12-28" });
+    const kevin = await person("DN-0001", "deacon", "Dn.", "Kevin George", { birth_date: "1997-04-08", ordination_date: "2026-04-18" });
+    const celine = await person("RS-0001", "religious_sister", "Sr.", "Mary Celine", { religious_name: "Sr. Mary Celine CMC", incardination: "religious", congregation: "Congregation of the Mother of Carmel (synthetic)", birth_date: "1970-02-11", profession_date: "1992-05-16", final_profession_date: "1998-05-16" });
+    const ancy = await person("RS-0002", "religious_sister", "Sr.", "Ancy Rose", { incardination: "religious", congregation: "Sisters of the Adoration (synthetic)", birth_date: "1994-10-30", profession_date: "2017-05-20" });
+    if (stmary) {
+      await link(stmary, "Daniel Thomas", daniel, await assign(daniel, stmary, "", "parish_priest", "2023-06-01", null, null, "ARCH/2023/041"));
+      await link(stmary, "Joel Mathew", joel, await assign(joel, stmary, "", "assistant_vicar", "2025-05-15", null, null, "ARCH/2025/052"));
+      await link(stmary, "Kevin George", kevin, await assign(kevin, stmary, "", "deacon", "2026-04-20", null, null));
+      const a = await assign(ancy, stmary, "", "catechist", "2024-06-01", null, null, "CONV/2024/12");
+      await db.query("SELECT set_config('app.tenant_id',$1,true)", [stmary]);
+      const pc = (
+        await db.query(
+          "INSERT INTO parish_clergy(tenant_id,title,name,role,congregation,start_date,status,notes,registry_id,assignment_id) VALUES($1,'Sr.','Ancy Rose','religious_sister',$2,'2024-06-01','current','Appointed by the archdiocese.',$3,$4) RETURNING id",
+          [stmary, ancy.congregation, ancy.id, a.id],
+        )
+      ).rows[0];
+      await db.query("SELECT set_config('app.tenant_id','',true)");
+      await db.query("UPDATE clergy_assignments SET parish_clergy_id=$2 WHERE id=$1", [a.id, pc.id]);
+    }
+    await assign(celine, null, "Carmel Convent, Kaloor (synthetic)", "superior", "2022-06-01", null, null, "CMC/2022/07");
+    const from = await assign(antony, stjoseph || null, stjoseph ? "" : "St. Joseph's Parish", "assistant_vicar", "2021-06-01", "2025-05-31", "transfer", "ARCH/2021/033");
+    const to = await assign(antony, null, "Archdiocesan Minor Seminary (synthetic)", "teacher", "2025-06-01", null, null, "ARCH/2025/087");
+    await db.query(
+      "INSERT INTO clergy_transfers(archdiocese_id,clergy_id,from_assignment_id,to_assignment_id,effective_date,order_no,order_date,reason) VALUES($1,$2,$3,$4,'2025-06-01','ARCH/2025/087','2025-05-10','Appointed to the seminary staff (synthetic).')",
+      [aid, antony.id, from.id, to.id],
+    );
+    await assign(paul, null, "Holy Cross Church (synthetic)", "parish_priest", "2004-06-01", "2019-05-31", "retirement");
+  });
+}
 // Synthetic clergy, calendar, unit president and catechism data. Idempotent per parish.
+// Synthetic trustees, office staff, council and committee members. Idempotent per parish.
+async function seedParishTeam(tenantId: string, code: string) {
+  await scoped(tenantId, async (db) => {
+    if ((await db.query("SELECT 1 FROM parish_team LIMIT 1")).rowCount) return;
+    const tag = code === "STMARY" ? "1" : "2";
+    const team: [string, string, string, string, string | null, number][] = [
+      ["trustee", "Kaikkaran (Senior trustee)", "Joseph Varkey", "2025-01-01", "2027-12-31", 1],
+      ["trustee", "Kaikkaran", "Thomas Chacko", "2025-01-01", "2027-12-31", 2],
+      ["trustee", "Kaikkaran", "Mary Antony", "2025-01-01", "2027-12-31", 3],
+      ["administrator", "Accountant", "Lissy George", "2023-04-01", null, 1],
+      ["office_staff", "Office secretary", "Anil Joseph", "2021-06-01", null, 1],
+      ["office_staff", "Sacristan", "Babu Paul", "2019-02-01", null, 2],
+      ["council", "Parish council secretary", "Rosamma Jacob", "2025-01-01", "2027-12-31", 1],
+      ["council", "Joint secretary", "Sebastian Mathew", "2025-01-01", "2027-12-31", 2],
+      ["committee", "Finance committee member", "George Kurian", "2025-01-01", "2027-12-31", 1],
+      ["committee", "Youth president", "Alan Thomas", "2026-01-01", "2026-12-31", 2],
+    ];
+    for (const [i, [category, position, name, start, end, order]] of team.entries())
+      await db.query(
+        "INSERT INTO parish_team(tenant_id,category,position,name,phone,email,term_start,term_end,sort_order,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'Synthetic demonstration record.')",
+        [tenantId, category, position, name, `+91 9${tag}000 2${String(i).padStart(4, "0")}`, `${name.split(" ")[0].toLowerCase()}.${code.toLowerCase()}@team.example`, start, end, order],
+      );
+    await db.query(
+      "INSERT INTO parish_team(tenant_id,category,position,name,term_start,term_end,status,sort_order,notes) VALUES($1,'trustee','Kaikkaran','Varghese Ouseph','2022-01-01','2024-12-31','former',1,'Synthetic former trustee.')",
+      [tenantId],
+    );
+  });
+}
+async function seedBookings(tenantId: string, code: string) {
+  await scoped(tenantId, async (db) => {
+    if ((await db.query("SELECT 1 FROM bookings LIMIT 1")).rowCount) return;
+    await ensureTypes(db, tenantId);
+    const type = async (c: string) => (await db.query("SELECT id FROM booking_types WHERE code=$1", [c])).rows[0].id;
+    const station = async (name: string, kind: string, place: string, order: number) =>
+      (await db.query("INSERT INTO parish_stations(tenant_id,name,kind,place,sort_order) VALUES($1,$2,$3,$4,$5) RETURNING id", [tenantId, name, kind, place, order])).rows[0].id;
+    const chapel = await station(code === "STMARY" ? "St. Joseph's Chapel" : "Little Flower Chapel", "chapel", "Synthetic hill ward", 1);
+    const sub = await station(code === "STMARY" ? "Holy Cross Sub-parish" : "St. Antony's Mission Station", code === "STMARY" ? "sub_parish" : "mission_station", "Synthetic river side", 2);
+    const day = (offset: number) => {
+      const d = new Date(Date.now() + offset * 86400000);
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(d);
+    };
+    // [type code, station, devotee, details, booked offset (days), service offset, time, amount, paid offset | null, mode]
+    const rows: [string, string | null, string, Record<string, string>, number, number | null, string | null, number, number | null, string][] = [
+      ["holy_mass", null, "Joseph Varkey", { intention: "Thanksgiving for the family", occasion: "Wedding anniversary" }, -150, -148, "06:30", 300, -150, "cash"],
+      ["nercha", null, "Mary Antony", { vow_description: "Candles and oil for Our Lady" }, -120, null, null, 500, -120, "upi"],
+      ["oppees", chapel, "Family of late Ouseph Chacko", { departed_name: "Late Ouseph Chacko", departed_date: "First anniversary" }, -95, -90, "16:00", 400, -95, "cash"],
+      ["hall_booking", null, "Thomas Chacko", { function_name: "Wedding reception", venue: "Parish hall" }, -70, -40, "12:00", 15000, -68, "bank_transfer"],
+      ["baptism", null, "George Kurian", { child_name: "Baby Ann George", parents: "George Kurian and Ancy George", godparents: "Alan Thomas" }, -45, -38, "10:30", 1000, -45, "cash"],
+      ["offering", sub, "Rosamma Jacob", { beneficiary: "For the sick in the family", occasion: "Feast" }, -30, null, null, 1001, -30, "cash"],
+      ["holy_mass", chapel, "Sebastian Mathew", { intention: "For the repose of the soul of late Annamma" }, -12, -10, "07:00", 300, -12, "upi"],
+      ["novena", null, "Lissy George", { intention: "For a safe journey", days: "9" }, -6, 2, "17:30", 900, -6, "cash"],
+      ["requiem_mass", null, "Anil Joseph", { departed_name: "Late Paulose Joseph", departed_date: "Tenth anniversary" }, -2, 1, "06:30", 500, null, "cash"],
+      ["holy_mass", null, "Babu Paul", { intention: "Birthday thanksgiving", occasion: "Birthday" }, -1, 1, "06:30", 300, -1, "cash"],
+      ["nercha", chapel, "Walk-in devotee", { vow_description: "Nercha meal (Nerchasadya) contribution" }, 0, null, null, 250, 0, "cash"],
+      ["holy_mass", null, "Alan Thomas", { intention: "For success in examinations" }, 0, 3, "06:30", 300, null, "cash"],
+      ["blessing", sub, "Mathew Kurian", { place: "New house, Synthetic ward 6", occasion: "House warming" }, 0, 5, "11:00", 0, null, "cash"],
+    ];
+    for (const [i, [code_, st, devotee, details, booked, svc, time, amount, paidOff, mode]] of rows.entries()) {
+      const bookedOn = day(booked);
+      const bookingNo = await nextNumber(db, tenantId, "BK", bookedOn);
+      const paidOn = paidOff === null ? null : day(paidOff);
+      const receiptNo = paidOn && amount > 0 ? await nextNumber(db, tenantId, "RC", paidOn) : null;
+      await db.query(
+        `INSERT INTO bookings(tenant_id,booking_no,receipt_no,type_id,station_id,devotee_name,phone,details,service_date,service_time,amount,status,payment_mode,payment_ref,paid_on,paid_at,
+           received_by_name,completed_on,print_count,created_at,notes)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'Parish office',$17,$18,$19,'Synthetic demonstration booking.')`,
+        [
+          tenantId, bookingNo, receiptNo, await type(code_), st, devotee, `+91 9${code === "STMARY" ? 1 : 2}000 3${String(i).padStart(4, "0")}`, JSON.stringify(details),
+          svc === null ? null : day(svc), time, amount, receiptNo ? "paid" : "booked", receiptNo ? mode : null, receiptNo && mode !== "cash" ? `REF${100200 + i}` : "",
+          receiptNo ? paidOn : null, receiptNo ? `${paidOn}T10:00:00+05:30` : null, svc !== null && svc < 0 ? day(svc) : null, receiptNo ? 1 : 0, `${bookedOn}T09:${String(10 + i).padStart(2, "0")}:00+05:30`,
+        ],
+      );
+    }
+  });
+}
 async function seedParishLife(tenantId: string, code: string) {
+  await seedParishTeam(tenantId, code);
+  await seedBookings(tenantId, code);
   await scoped(tenantId, async (db) => {
     if ((await db.query("SELECT 1 FROM parish_clergy LIMIT 1")).rowCount) return;
     const lower = code.toLowerCase();
@@ -391,7 +537,7 @@ try {
     await seedParishLife(t.id, code);
   }
   console.log(
-    "Synthetic parishes ready. Emails: admin@stmary.example, priest@stmary.example, clerk@stmary.example, auditor@stmary.example, unit@stmary.example (unit president), catechism@stmary.example (catechism head), teacher@stmary.example (catechism teacher). Password is in local .env SEED_PASSWORD.",
+    "Synthetic parishes ready. Emails: admin@stmary.example, priest@stmary.example, clerk@stmary.example, auditor@stmary.example, unit@stmary.example (unit president), catechism@stmary.example (catechism head), teacher@stmary.example (catechism teacher), staff@vestry.example (archdiocese office staff). Password is in local .env SEED_PASSWORD.",
   );
   await pool.query(
     "INSERT INTO users(email,name,role,password_hash) VALUES('operator@vestry.example','Synthetic platform operator','platform_admin',$1) ON CONFLICT(email) DO NOTHING",
@@ -401,6 +547,11 @@ try {
     "INSERT INTO users(email,name,role,archdiocese_id,password_hash) VALUES('archdiocese@vestry.example','Synthetic archdiocese administrator','archdiocese_admin',default_archdiocese(),$1) ON CONFLICT(email) DO NOTHING",
     [passwordHash],
   );
+  await pool.query(
+    "INSERT INTO users(email,name,role,archdiocese_id,password_hash) VALUES('staff@vestry.example','Synthetic archdiocese office staff','archdiocese_staff',default_archdiocese(),$1) ON CONFLICT(email) DO NOTHING",
+    [passwordHash],
+  );
+  await seedClergyRegistry();
   for (const [index, f] of demoForanes.entries()) {
     const email =
       index === 0 ? "forane@vestry.example" : "forane.stjoseph@vestry.example";

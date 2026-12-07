@@ -27,6 +27,8 @@ import {
   type Row,
 } from "./api";
 import { ageGroups } from "../shared/directory";
+import { useApp } from "./ui";
+import { ParishTeamView } from "./parish-team";
 export function useDirectoryData(path: string, revision = 0) {
   const [data, setData] = useState<Row | null>(null),
     [error, setError] = useState(""),
@@ -999,6 +1001,14 @@ function ChurchDetails({
     revision,
   );
   const dialog = useRef<HTMLDialogElement>(null);
+  const { session, can } = useApp();
+  // The parish team is shown to the parish itself and to the archdiocese and forane offices over it.
+  const showTeam =
+    church.kind === "parish" &&
+    can("team.view") &&
+    (session.tenant?.id === church.id ||
+      (["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(session.user.role) &&
+        (!session.user.forane_id || session.user.forane_id === church.forane_id)));
   useEffect(() => {
     dialog.current?.showModal();
     return () => dialog.current?.close();
@@ -1083,6 +1093,12 @@ function ChurchDetails({
           <p className="error-box" role="alert">
             {error || loadError}
           </p>
+        )}
+        {showTeam && (
+          <section className="church-team" aria-label="Trustees and staff">
+            <h3>Trustees & staff</h3>
+            <ParishTeamView parishId={church.id} compact />
+          </section>
         )}
         <h3>Buildings & landmarks</h3>
         <div className="building-grid">

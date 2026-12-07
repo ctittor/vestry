@@ -13,7 +13,7 @@ export function installMotion() {
     (e) => {
       if (reducedMotion()) return;
       const target = (e.target as HTMLElement)?.closest?.<HTMLElement>(
-        ".button, .nav-item, .stat-card, .class-card, .teacher-card, .kind-filter, .segmented button, .module-tabs button, .register-tabs button",
+        ".button, .stat-card, .class-card, .teacher-card, .kind-filter, .segmented button, .module-tabs button, .register-tabs button",
       );
       if (!target || (target as HTMLButtonElement).disabled) return;
       const rect = target.getBoundingClientRect();
@@ -25,9 +25,14 @@ export function installMotion() {
       ink.style.left = e.clientX - rect.left - size / 2 + "px";
       ink.style.top = e.clientY - rect.top - size / 2 + "px";
       if (getComputedStyle(target).position === "static") target.style.position = "relative";
-      target.classList.add("has-ripple");
-      target.appendChild(ink);
-      setTimeout(() => ink.remove(), 650);
+      // The ink lives in its own clipping layer, so it stays inside the control even when
+      // React re-renders the control's classes mid-animation.
+      const host = document.createElement("span");
+      host.className = "ripple-host";
+      host.setAttribute("aria-hidden", "true");
+      host.appendChild(ink);
+      target.appendChild(host);
+      setTimeout(() => host.remove(), 650);
     },
     { passive: true },
   );

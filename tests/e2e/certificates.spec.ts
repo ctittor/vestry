@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { accessModules } from "../../shared/access";
 
 // Uses the synthetic seed accounts (npm run db:seed).
 async function login(page: Page, email: string) {
@@ -32,7 +33,7 @@ test("archdiocese sees ten designs per certificate and the access control centre
   await page.getByRole("tab", { name: /Marriage/ }).click();
   await expect(page.locator(".template-card")).toHaveCount(10);
   await page.getByRole("button", { name: "Access control" }).click();
-  await expect(page.locator(".module-switch")).toHaveCount(9);
+  await expect(page.locator(".module-switch")).toHaveCount(accessModules.length);
   await accessible(page);
   for (const tab of ["Roles & permissions", "Register fields", "Value lists", "Accounts & passwords"]) {
     await page.getByRole("tab", { name: tab }).click();

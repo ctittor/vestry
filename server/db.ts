@@ -90,7 +90,7 @@ export async function audit(
       action,
     );
   if (!actor.tenant_id || (!recordChange && !centralChange)) return;
-  const message = `${context?.officeRole === "forane_admin" ? "Forane administrator" : context?.central ? "Archdiocese / super administrator" : "Parish staff"} recorded ${action.replaceAll(".", " ")}. Reference: ${id || resource}.`;
+  const message = `${context?.officeRole === "forane_admin" ? "Forane administrator" : context?.officeRole === "archdiocese_staff" ? "Archdiocese office staff" : context?.central ? "Archdiocese / super administrator" : "Parish staff"} recorded ${action.replaceAll(".", " ")}. Reference: ${id || resource}.`;
   const alert = (
     await db.query(
       "INSERT INTO change_alerts(tenant_id,actor_id,action,resource,resource_id,message,reason) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id",
