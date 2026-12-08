@@ -28,7 +28,7 @@ test("archdiocese provisions a forane and its restricted login, with responsive 
     password = "Forane-browser-" + suffix;
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await login(page, "archdiocese@vestry.example");
+  await login(page, "admin@thrissur-archdiocese.example");
   await page
     .getByLabel("Reason for changes")
     .fill("Establish forane and designate administrative access");
@@ -108,14 +108,14 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
     title = "Catechesis review " + suffix,
     errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await login(page, "forane@vestry.example");
+  await login(page, "forane@thrissur-cathedral-forane.example");
   await expect(
     page.getByRole("heading", {
-      name: "St. Mary Forane (Demo – dummy data)",
+      name: "Thrissur Cathedral Forane",
       exact: true,
     }),
   ).toBeVisible();
-  await expect(page.getByRole("table")).not.toContainText("St. Joseph");
+  await expect(page.getByRole("table")).not.toContainText("Our Lady of Dolours Basilica");
   await page.screenshot({
     path: ".qa/forane-dashboard-desktop.png",
     fullPage: true,
@@ -140,7 +140,7 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
     .fill("Provide the catechetical meeting summary and next actions.");
   await page.getByLabel("Scheduled date", { exact: true }).fill("2026-12-01");
   await page.getByLabel("Report due date", { exact: true }).fill("2026-12-10");
-  await page.getByLabel(/St. Mary.*Parish/).check();
+  await page.getByLabel(/Our Lady of Lourdes Metropolitan Cathedral/).check();
   await page
     .getByLabel("Office minutes / outcome", { exact: true })
     .fill("Private office outcome recorded for oversight.");
@@ -165,7 +165,7 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
   }, title);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await logout(page);
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await page
     .getByRole("button", { name: "Forane activities", exact: true })
     .click();
@@ -190,7 +190,7 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
   await expect(page.getByRole("dialog")).toContainText("Awaiting approval");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await logout(page);
-  await login(page, "admin@stjoseph.example");
+  await login(page, "admin@doloursbasilica.example");
   const forbidden = await page.evaluate(
     async (id) => (await fetch("/api/v1/forane-activities/" + id)).status,
     activityId,
@@ -203,7 +203,7 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
     page.getByRole("heading", { name: title, exact: true }),
   ).toHaveCount(0);
   await logout(page);
-  await login(page, "forane@vestry.example");
+  await login(page, "forane@thrissur-cathedral-forane.example");
   await page
     .getByLabel("Reason for changes")
     .fill("Review the parish response and close the catechesis activity");
@@ -264,7 +264,7 @@ test("visitation observations, follow-up notes and completion work on mobile", a
   page,
 }) => {
   const title = "Visitation checklist " + Date.now();
-  await login(page, "forane@vestry.example");
+  await login(page, "forane@thrissur-cathedral-forane.example");
   await page
     .getByLabel("Reason for changes")
     .fill("Record office visitation observations and follow-up");

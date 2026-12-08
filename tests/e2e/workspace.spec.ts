@@ -12,7 +12,7 @@ test("Indian parish units, household counts, register years and optional member 
   const familyName = "Parish family QA " + suffix;
   const memberName = "Parish member QA " + suffix;
   await page.goto("/");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);
@@ -162,7 +162,7 @@ test("desktop workspace, navigation, search and manual record draft", async ({
   await expect(
     page.getByRole("heading", { name: "Your parish awaits." }),
   ).toBeVisible();
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);
@@ -179,8 +179,8 @@ test("desktop workspace, navigation, search and manual record draft", async ({
   await expect(
     page.getByRole("heading", { name: "Every person. Every generation." }),
   ).toBeVisible();
-  await page.getByLabel("Search members").fill("Clara");
-  await expect(page.getByText("Clara Mathew", { exact: true })).toBeVisible();
+  await page.getByLabel("Search members").fill("Chiramel");
+  await expect(page.getByText("Joseph Chiramel", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Registers", exact: true }).click();
   await page.getByRole("button", { name: "New record", exact: true }).click();
   await page
@@ -188,7 +188,7 @@ test("desktop workspace, navigation, search and manual record draft", async ({
     .selectOption({ label: "Baptism · v1" });
   await page
     .getByLabel("Person *")
-    .selectOption({ label: "Clara Mathew · SM-1001" });
+    .selectOption({ label: "Joseph Chiramel · LC-1001" });
   await page.getByLabel("Entry reference *").fill("E2E-" + Date.now());
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(
@@ -211,7 +211,7 @@ test("desktop workspace, navigation, search and manual record draft", async ({
 test("mobile navigation and responsive layout", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);
@@ -244,7 +244,7 @@ test("original upload, source review and draft-only transcription import", async
   page,
 }) => {
   await page.goto("/");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);
@@ -263,7 +263,7 @@ test("original upload, source review and draft-only transcription import", async
   pdf
     .fontSize(20)
     .text(
-      "SYNTHETIC REGISTER TEST\nClara Mathew\nDate not recorded\nHuman review required",
+      "SYNTHETIC REGISTER TEST\nJoseph Chiramel\nDate not recorded\nHuman review required",
     );
   pdf.end();
   const buffer = await finished;
@@ -300,7 +300,7 @@ test("original upload, source review and draft-only transcription import", async
   await row.getByRole("button", { name: "Review page" }).click();
   await page
     .getByLabel("Person *")
-    .selectOption({ label: "Clara Mathew · SM-1001" });
+    .selectOption({ label: "Joseph Chiramel · LC-1001" });
   await page.getByLabel("Entry reference *").fill(reference);
   await page
     .getByRole("button", { name: "Complete human review", exact: true })
@@ -333,7 +333,7 @@ test("central directory and account navigation", async ({ page }) => {
     page.getByRole("button", { name: "Members", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: /Synthetic platform operator/ })
+    .getByRole("button", { name: /Super administrator \(training login\)/ })
     .click();
   await expect(
     page.getByRole("heading", { name: "Your workspace, securely." }),
@@ -367,7 +367,7 @@ test("super admin provisions a parish and its login stays isolated on desktop an
   await page.getByRole("button", { name: "Add parish", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Assigned forane", exact: true })
-    .selectOption({ label: "St. Mary Forane (Demo – dummy data)" });
+    .selectOption({ label: "Thrissur Cathedral Forane" });
   await page
     .getByLabel("Parish / church name")
     .fill("Browser parish " + suffix);
@@ -403,7 +403,7 @@ test("super admin provisions a parish and its login stays isolated on desktop an
     fullPage: true,
   });
   await page
-    .getByRole("button", { name: /Synthetic platform operator/ })
+    .getByRole("button", { name: /Super administrator \(training login\)/ })
     .click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByLabel("Email address").fill(email);
@@ -461,7 +461,7 @@ test("register form builder creates versions without changing historical fields"
         String.fromCharCode(97 + Number(d)),
       );
   await page.goto("/");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);

@@ -945,7 +945,7 @@ function DirectoryProfile({ tenant }: { tenant?: Row | null }) {
   ].filter(Boolean);
   const href = /^https?:\/\//.test(d.source || "") ? d.source : "";
   return (
-    <section className={"notice directory-profile" + (d.hint ? " warn" : "")} aria-label="Directory profile">
+    <section className={"notice directory-profile" + (d.hint || d.sample ? " warn" : "")} aria-label="Directory profile">
       <div>
         <strong>From the archdiocese directory</strong>
         {facts.length > 0 && <span> · {facts.join(" · ")}</span>}
@@ -960,6 +960,11 @@ function DirectoryProfile({ tenant }: { tenant?: Row | null }) {
           )}
           {d.fetched ? `, read ${d.fetched}` : ""}. Members, families and registers are entered by the parish.
         </div>
+        {d.sample?.hint && (
+          <div>
+            <strong>Sample (dummy) records:</strong> {d.sample.hint}
+          </div>
+        )}
         {d.hint && (
           <div>
             <strong>Dummy content:</strong> {d.hint.replace("masses", "Mass timings").replace("forane", "forane assignment")} Replace them in the

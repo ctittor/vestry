@@ -23,7 +23,7 @@ function watchErrors(page: Page) {
 const nav = (page: Page, name: string) => page.locator("nav[aria-label='Main navigation'] button", { hasText: name }).first();
 
 test("menu selection glides to the active item without spilling light", async ({ page }) => {
-  await login(page, "archdiocese@vestry.example");
+  await login(page, "admin@thrissur-archdiocese.example");
   await nav(page, "Reports").click();
   const glider = page.locator(".nav-glider.on");
   await expect(glider).toBeVisible();
@@ -37,15 +37,16 @@ test("menu selection glides to the active item without spilling light", async ({
 
 test("archdiocese office staff keep the register of priests and religious", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "staff@vestry.example");
+  await login(page, "staff@thrissur-archdiocese.example");
   await expect(nav(page, "Access control")).toHaveCount(0);
   await expect(nav(page, "Certificate templates")).toHaveCount(0);
   await nav(page, "Priests & religious").click();
   await expect(page.locator(".registry-row").first()).toBeVisible();
   await accessible(page);
-  await page.locator(".registry-row", { hasText: "Antony Varghese" }).click();
+  await page.getByLabel("Search the register").fill("Vallooran");
+  await page.locator(".registry-row", { hasText: "Jose Vallooran" }).first().click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText("Service history")).toBeVisible();
+  await expect(dialog.getByText("Current assignments")).toBeVisible();
   await accessible(page);
   await dialog.getByRole("button", { name: "Transfer" }).click();
   await expect(page.getByRole("dialog").getByRole("button", { name: "Record transfer" })).toBeVisible();
@@ -53,7 +54,8 @@ test("archdiocese office staff keep the register of priests and religious", asyn
   await page.getByRole("dialog").getByRole("button", { name: "Close dialog" }).click();
   await page.getByRole("tab", { name: "Transfers & appointments" }).click();
   await page.getByLabel("Year").selectOption("");
-  await expect(page.locator(".transfer-list li").first()).toBeVisible();
+  // The real register has no recorded transfers yet: the list or its empty state is shown.
+  await expect(page.locator(".transfer-list li, main .empty").first()).toBeVisible();
   await page.getByRole("tab", { name: "Vacancies" }).click();
   await accessible(page);
   await page.setViewportSize({ width: 360, height: 780 });

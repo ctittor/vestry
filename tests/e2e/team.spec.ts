@@ -24,7 +24,7 @@ const nav = (page: Page, name: string) => page.locator("nav[aria-label='Main nav
 
 test("parish authorities keep the trustees and staff list", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await nav(page, "Trustees & staff").click();
   await expect(page.locator(".team-section").first()).toBeVisible();
   await expect(page.locator("#team-trustee .team-card").first()).toBeVisible();
@@ -46,21 +46,21 @@ test("parish authorities keep the trustees and staff list", async ({ page }) => 
 
 test("archdiocese sees each church's trustees and staff", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "archdiocese@vestry.example");
-  await page.getByLabel("Find a parish").fill("STMARY");
-  await page.getByRole("button", { name: /Trustees and staff of St\. Mary/ }).first().click();
+  await login(page, "admin@thrissur-archdiocese.example");
+  await page.getByLabel("Find a parish").fill("TCR-47");
+  await page.getByRole("button", { name: /Trustees and staff of Thrissur Cathedral/ }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".team-view-group h4").first()).toHaveText("Trustees");
   await accessible(page);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await nav(page, "Church directory").click();
-  await page.getByLabel("Search church directory").fill("St. Mary’s Parish (Demo");
-  await page.locator(".church-directory-body", { hasText: /St\. Mary.s Parish/ }).first().getByRole("button", { name: "Church details & buildings" }).click();
+  await page.getByLabel("Search church directory").fill("Our Lady of Lourdes Metropolitan");
+  await page.locator(".church-directory-body", { hasText: /Lourdes Metropolitan Cathedral/ }).first().getByRole("button", { name: "Church details & buildings" }).click();
   await expect(page.locator(".church-team .team-view-group").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("unit presidents do not see the parish team", async ({ page }) => {
-  await login(page, "unit@stmary.example");
+  await login(page, "unit@lourdescathedral.example");
   await expect(nav(page, "Trustees & staff")).toHaveCount(0);
 });

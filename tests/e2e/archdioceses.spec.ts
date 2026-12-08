@@ -30,7 +30,7 @@ test("the super administrator sees every archdiocese and works inside one", asyn
   await login(page, "operator@vestry.example");
   await nav(page, "Archdioceses").click();
   await expect(page.locator(".arch-card").first()).toBeVisible();
-  for (const name of ["Archeparchy of Thrissur", "Eparchy of Irinjalakuda", "Major Archeparchy of Ernakulam-Angamaly", "Demo Archdiocese (dummy data)"])
+  for (const name of ["Archeparchy of Thrissur", "Eparchy of Irinjalakuda", "Major Archeparchy of Ernakulam-Angamaly"])
     await expect(page.locator(".arch-card", { hasText: name }).first()).toBeVisible();
   const thrissur = page.locator(".arch-card", { hasText: "Archeparchy of Thrissur" }).first();
   await expect(thrissur).toContainText("Mar Andrews Thazhath");

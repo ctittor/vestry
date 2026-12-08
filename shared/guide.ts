@@ -88,10 +88,10 @@ export const guides: Guide[] = [
     page: "Parish directory",
     roles: ["platform_admin", "overseer", "archdiocese_admin", "archdiocese_staff", "forane_admin", "admin", "priest", "secretary"],
     steps: [
-      { title: "What is real", detail: "Archdiocese profiles, foranes and forane vicars, parish names and places, and – for Thrissur – each parish's vicar, assistant vicars, phone, e-mail, families, units and weekly Mass timings." },
+      { title: "What is real", detail: "Archdiocese profiles, foranes and forane vicars, parish names and places, each Thrissur and Irinjalakuda parish's vicar and assistant vicars, phone, year established and families, Thrissur's weekly Mass timings, documented parish festivals and the Syro-Malabar liturgical year." },
       { title: "What is dummy", detail: "Where an archdiocese does not publish a detail, the parish shows a yellow Source gap note. Missing Mass timings get one placeholder titled [Dummy] Sunday Holy Qurbana. Replace it in the Parish calendar and delete the placeholder." },
       { title: "Titular feasts", detail: "Each church's feast is set on the liturgical day of its patron. If the parish keeps it on another Sunday, edit the date in the Parish calendar." },
-      { title: "Members stay private", detail: "No member, family or sacramental record comes from the internet. Each parish enters its own; the demo parishes keep synthetic records marked Demo – dummy data." },
+      { title: "Members stay private", detail: "No member, family or sacramental record comes from the internet. Each parish enters its own. The two training parishes (Lourdes Metropolitan Cathedral and Dolours Basilica, Thrissur) hold sample members and records, as their dashboard notes." },
     ],
     tip: "The source page of every parish is shown on its dashboard, so details can be checked and updated.",
   },

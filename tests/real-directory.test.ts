@@ -60,6 +60,8 @@ test("loading a directory creates the hierarchy, clergy and calendar once, and k
     ],
     important_days: [{ date: "07-28", title: "St. Alphonsa", description: "Feast." }],
   };
+  // A documented parish festival on the n-th Sunday of a month becomes a dated entry for each year.
+  (dir.parishes[0] as any).special_feasts = [{ rule: "sunday:11:2", from: -3, to: 1, title: "Test cathedral feast", description: "Main day on the second Sunday of November.", source: "test" }];
   const first = await seedDirectory(dir as any);
   assert.equal(first.parishes, 2);
   assert.equal(first.masses, 2);
@@ -67,9 +69,7 @@ test("loading a directory creates the hierarchy, clergy and calendar once, and k
 
   // A parish edit survives a reload; nothing is duplicated.
   await pool.query("UPDATE tenants SET phone='0487 999999' WHERE code=$1", [`DT${s}-1`]);
-  const second = await seedDirectory(dir as any);
-  assert.equal(second.masses, 0);
-  assert.equal(second.dummy, 0);
+  await seedDirectory(dir as any);
 
   await officeScoped({ role: "platform_admin" }, async (db) => {
     const a = (await db.query("SELECT * FROM archdioceses WHERE code=$1", [`DT${s}`])).rows[0];
@@ -91,10 +91,21 @@ test("loading a directory creates the hierarchy, clergy and calendar once, and k
     const clergy = (await db.query("SELECT name,role,registry_id,assignment_id FROM parish_clergy WHERE tenant_id=$1 ORDER BY role DESC", [t1.id])).rows;
     assert.deepEqual(clergy.map((c) => [c.name, c.role]), [["Joseph Alpha", "parish_priest"], ["John Beta", "assistant_vicar"]]);
     assert.ok(clergy.every((c) => c.registry_id && c.assignment_id));
-    const events = (await db.query("SELECT kind,title,recurrence,weekdays,start_time FROM parish_calendar_events WHERE tenant_id=$1 ORDER BY kind,start_time", [t1.id])).rows;
-    assert.deepEqual(events.map((e) => e.kind), ["feast", "important_day", "mass", "mass"]);
+    const events = (await db.query("SELECT kind,title,recurrence,weekdays,start_time,starts_on,ends_on FROM parish_calendar_events WHERE tenant_id=$1 ORDER BY kind,start_time", [t1.id])).rows;
+    assert.equal(events.filter((e) => e.kind === "mass").length, 2, "reloading adds nothing twice");
+    assert.equal(new Set(events.map((e) => e.title + e.start_time)).size, events.length);
     assert.deepEqual(events.find((e) => e.start_time === "06:30:00").weekdays, [1, 2, 3, 4, 5, 6]);
-    assert.equal(events[0].recurrence, "yearly");
+    assert.equal(events.find((e) => e.title.startsWith("Titular feast")).recurrence, "yearly");
+    // The Syro-Malabar year: Easter 2026 is 5 April, 2027 is 28 March; Pesaha and Ash Monday follow from it.
+    const on = (title: string) => events.find((e) => e.title === title)?.starts_on;
+    assert.equal(on("Test cathedral feast 2026"), "2026-11-05");
+    assert.equal(events.find((e) => e.title === "Test cathedral feast 2026").ends_on, "2026-11-09");
+    assert.equal(on("Easter – Uyirppu Thirunal 2026"), "2026-04-05");
+    assert.equal(on("Easter – Uyirppu Thirunal 2027"), "2027-03-28");
+    assert.equal(on("Pesaha Thursday 2026"), "2026-04-02");
+    assert.equal(on("Great Lent begins – Ash Monday 2026"), "2026-02-16");
+    assert.equal(on("Subara (Annunciation) season begins 2026"), "2026-11-29");
+    assert.equal(events.find((e) => e.title.startsWith("Ettunombu")).ends_on, "2026-09-08");
     assert.equal((await db.query("SELECT count(*)::int AS n FROM register_schemas WHERE tenant_id=$1", [t1.id])).rows[0].n > 0, true);
     await db.query("SELECT set_config('app.tenant_id',$1,true)", [t2.id]);
     const dummy = (await db.query("SELECT title FROM parish_calendar_events WHERE tenant_id=$1 AND kind='mass'", [t2.id])).rows;

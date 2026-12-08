@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import sharp from "sharp";
 async function login(page: Page) {
   await page.goto("/");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD!);
@@ -77,7 +77,7 @@ test("church building image upload works and the account menu is keyboard access
   await expect(page.locator("main .loading")).toHaveCount(0);
   const card = page.locator(".church-directory-card").filter({
     has: page.getByRole("heading", {
-      name: "St. Mary’s Parish (Demo – dummy data)",
+      name: "Thrissur Cathedral, Our Lady of Lourdes Metropolitan Cathedral",
       exact: true,
     }),
   });
@@ -129,17 +129,17 @@ test("church building image upload works and the account menu is keyboard access
   await page.getByRole("menuitem", { name: "My profile & photo" }).click();
   await expect(page.locator(".breadcrumb strong")).toHaveText("My account");
   await expect(
-    page.getByLabel("Upload user image for Anna Mathew"),
+    page.getByLabel("Upload user image for Lourdes Cathedral office administrator"),
   ).toBeVisible();
   const profile = await (await page.request.get("/api/v1/auth/me")).json();
   if (!profile.profile_photo_version) {
     await page
-      .getByLabel("Upload user image for Anna Mathew")
+      .getByLabel("Upload user image for Lourdes Cathedral office administrator")
       .setInputFiles({ name: "avatar.png", mimeType: "image/png", buffer });
     await expect(page.locator(".top-avatar img")).toBeVisible();
     await page
       .getByRole("button", {
-        name: "Remove image for user Anna Mathew",
+        name: "Remove image for user Lourdes Cathedral office administrator",
         exact: true,
       })
       .click();
@@ -196,12 +196,12 @@ test("central directory opens complete parish lists and switches between permitt
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
   await expect(page.locator(".account")).toBeVisible();
   await module(page, "Church directory");
-  await page.getByLabel("Search church directory").fill("St. Mary’s Parish (Demo");
+  await page.getByLabel("Search church directory").fill("Our Lady of Lourdes Metropolitan");
   const card = page
     .locator(".church-directory-card")
     .filter({
       has: page.getByRole("heading", {
-        name: "St. Mary’s Parish (Demo – dummy data)",
+        name: "Thrissur Cathedral, Our Lady of Lourdes Metropolitan Cathedral",
         exact: true,
       }),
     });
@@ -212,15 +212,15 @@ test("central directory opens complete parish lists and switches between permitt
   await expect(page.locator("main .loading")).toHaveCount(0);
   await page
     .getByLabel("Member directory forane", { exact: true })
-    .selectOption({ label: "St. Joseph Forane (Demo – dummy data)" });
+    .selectOption({ label: "Thrissur Basilica Forane" });
   await expect(
     page.getByLabel("Member directory parish", { exact: true }),
   ).toHaveValue("");
   await page
     .getByLabel("Member directory parish", { exact: true })
-    .selectOption({ label: "St. Joseph’s Parish (Demo – dummy data)" });
+    .selectOption({ label: "Thrissur Basilica, Our Lady of Dolours Basilica" });
   await expect(page.locator(".directory-scope strong")).toHaveText(
-    "St. Joseph’s Parish (Demo – dummy data)",
+    "Thrissur Basilica, Our Lady of Dolours Basilica",
   );
   await expect(page.locator("main .loading")).toHaveCount(0);
   await expect(page.locator("main .error-box")).toHaveCount(0);

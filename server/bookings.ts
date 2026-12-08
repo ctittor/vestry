@@ -879,15 +879,15 @@ router.get("/printers/:id/sample", async (req, res) => {
   const d = today();
   const doc = receiptPdf(
     {
-      parish: { name: "St. Mary's Forane Church (sample)", address: "Church Road, Kerala 686001", phone: "0481 200 0000", org: "Archdiocese office · Sample Forane" },
-      station: req.query.station === "1" ? "St. Joseph's Chapel" : null,
+      parish: { name: "Our Lady of Lourdes Metropolitan Cathedral (sample receipt)", address: "East Fort, Thrissur, Kerala 680 005", phone: "0487 2333995", org: "Archeparchy of Thrissur · Thrissur Cathedral Forane" },
+      station: req.query.station === "1" ? "Underground Shrine (Crypt)" : null,
       type_name: "Holy Mass intention",
       receipt_title: "Holy Mass Intention",
       booking_no: `BK/${financialYear(d)}/00042`,
       receipt_no: paid ? `RC/${financialYear(d)}/00037` : null,
       booked_on: d,
       devotee_name: "Thomas Varghese Kalathil",
-      membership_no: "M-1024",
+      membership_no: "LC-1024",
       phone: "98470 00000",
       address: "Kalathil House, Ward 4",
       details: { intention: "Thanksgiving for the family and in memory of late Mariamma Thomas", occasion: "Wedding anniversary", celebrant: "" },

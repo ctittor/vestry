@@ -26,9 +26,15 @@ def person(raw):
         suffix = " " + m.group(1)
         raw = raw[: m.start()].strip()
     parts = raw.split(" ")
+    # Religious priests are listed with their congregation last ("MANJADIKKAL SHOJO SDV").
+    if len(parts) > 2 and parts[-1].upper() in ("SDV", "CMI", "CST", "MST", "MCBS", "OCD", "OFM", "SJ", "SVD", "VC", "MI", "CFIC", "RCJ", "SDB", "MSFS", "OIC", "CMF", "MSJ"):
+        suffix = f" ({parts[-1].upper()})" + suffix
+        parts = parts[:-1]
     if len(parts) == 1:
         return parts[0].title() + suffix
-    family, given = parts[0], parts[1:]
+    # A few family names have two words ("Maliakkal Koonan", "Thattil Kuruvila").
+    n = 2 if len(parts) > 2 and parts[1].lower() in ("koonan", "kuruvila") else 1
+    family, given = " ".join(parts[:n]), parts[n:]
     return (" ".join(given) + " " + family).title().replace("'S", "'s") + suffix
 
 
@@ -266,23 +272,11 @@ IJK_FORANES = [
     ("04", "Edathiruthy", "Joy Paliakkara", "Our Lady of Carmel Forane Church", "Edathiruthy 680 703", r"^Edathiruthy Forane"),
     ("05", "Kalparambu", "Pauly Kannookadan (Jr.)", "Our Lady of Rosary Forane Church", "Kalparambu, Aripalam 680 688", r"^Kalparambu"),
     ("06", "Kodakara", "Jaison Karippai", "St. Joseph's Forane Church", "Kodakara 680 684", r"^Kodakara Forane"),
-    ("07", "Kuttikad", "Liju Paul Parambath", "St. Sebastian's Forane Church", "Kuttikad 680 721", r"^Kuttikad"),
-    ("08", "Mala", "Dr. Joji Palamattath", "St. Stanislaus' Forane Church", "Mala 680 732", r"^Mala, St\. Stanislaus"),
+    ("07", "Kuttikad", "Liju Paul Parambeth", "St. Sebastian's Forane Church", "Kuttikad 680 721", r"^Kuttikad"),
+    ("08", "Mala", "Dr. Joji Paul Palamattath", "St. Stanislaus' Forane Church", "Mala 680 732", r"^Mala, St\. Stanislaus"),
     ("09", "Parappukara", "Raphael Panjikaran", "St. John Nepomucene's Forane Church", "Parappukara 680 310", r"^Parappukara"),
-    ("10", "Puthenchira", "Binoy Pozholiparambil", "St. Mary's Forane Church", "Puthenchira East 680 682", r"^Puthenchira, Nativity"),
+    ("10", "Puthenchira", "Benoy Pozholiparambil", "St. Mary's Forane Church", "Puthenchira East 680 682", r"^Puthenchira, Nativity"),
 ]
-# Details published on the eparchy's parish pages that were read during research.
-IJK_EXTRA = {
-    r"^Chalakudy, Nativity": {"established": "AD 600", "phone": "0480 2701614", "email": "fr.vicar@marianpilgrimcentre.com",
-                              "website": "www.marianpilgrimcentre.com", "assistants": ["Jibin Nayathodan", "Dixon Kanjookaran"], "pin": "680 307",
-                              "source": "https://irinjalakudadiocese.com/parish/chalakudy-st-marys-forane-church/"},
-    r"^Ambazhakad": {"phone": "85470 58660", "families": 1100, "pin": "680 741",
-                     "source": "https://www.irinjalakudadiocese.com/parishes/ambazhakad-st-thomas-forane-church"},
-    r"^Irinjalakuda West": {"vicar": "Varghese Konthuruthy",
-                            "source": "https://irinjalakudadiocese.com/parish/irinjalakuda-west-our-lady-of-dolours-church/"},
-}
-
-
 def split_name(full):
     """'Aloor East (Filial Church), St. Mary's Church' -> place, church, filial"""
     filial = "(Filial Church)" in full or "(Mission Station)" in full
@@ -295,7 +289,53 @@ def split_name(full):
     return place, church.strip(), filial
 
 
+def clean_priest(raw):
+    """'V. Rev. Dr. Kuttikadan Lazar' -> ('Dr. Lazar Kuttikadan'), names on the eparchy site are family name first."""
+    raw = (raw or "").strip()
+    if not raw or raw == "-":
+        return ""
+    dr = bool(re.search(r"\bDr\.", raw))
+    raw = re.sub(r"^(V\.\s*)?Rev\.?\s*(Fr\.|Dr\.|Msgr\.)?\s*(Adv\.)?\s*", "", raw).strip()
+    raw = re.sub(r"^Fr\.\s*", "", raw)
+    name = person(raw)
+    return ("Dr. " + name) if dr else name
+
+
+def ijk_details():
+    out = {}
+    path = os.path.join(SRC, "ijk_parish_details.txt")
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("#") or "|" not in line:
+            continue
+        idx, est, pin, phone, email, web, families, vicar, asst = [x.strip() for x in line.split("|")]
+        out[int(idx)] = {
+            "established": "" if est in ("-", "") else ("AD " + est if len(est) < 4 else est),
+            "pin": "" if pin in ("-", "") or len(re.sub(r"\D", "", pin)) != 6 else pin,
+            "phone": "" if phone == "-" else phone,
+            "email": "" if email == "-" else email,
+            "website": "" if web == "-" else web,
+            "families": int(families) if families.isdigit() else None,
+            "vicar": clean_priest(vicar),
+            "assistants": [clean_priest(a) for a in asst.split(",") if a.strip() and a.strip() != "-"],
+        }
+    return out
+
+
+def ijk_slug(name):
+    fixes = {"Perambra (Filial Church), St. Paul's Church": "Perambra, St. Paul's Church (Filial Church)",
+             "Rappal (Quasi), St. George's Church": "Rappal, St. George's (Quasi) Church", "Potta, Little Flower Church": "Potta, Little Flower"}
+    s = fixes.get(name, name).lower().replace("\u2019", "'")
+    s = re.sub(r"[.'(),]", "", s)
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+IJK_SLUGS = []
+
+
 def irinjalakuda():
+    details = ijk_details()
+    IJK_SLUGS.clear()
+    IJK_SLUGS.extend(ijk_slug(l.strip()) for l in open(os.path.join(SRC, "ijk_parishes.txt"), encoding="utf-8") if l.strip() and not l.startswith("#"))
     foranes = [
         {"code": "IJK-F" + n, "name": f"{name} Forane", "church": church, "vicar": vicar, "address": addr}
         for n, name, vicar, church, addr, _ in IJK_FORANES
@@ -314,18 +354,21 @@ def irinjalakuda():
             "families": None, "units": None, "masses": [], "feast": patron(church),
             "source": "https://www.irinjalakudadiocese.com/parishes", "forane_church": False, "filial": filial, "dummy": [],
         }
+        d = details.get(i)
+        if d:
+            for k in ("established", "phone", "email", "website", "families"):
+                if d[k]:
+                    p[k] = d[k]
+            if d["vicar"]:
+                p["vicar"] = d["vicar"]
+            p["assistants"] = d["assistants"]
+            if d["pin"]:
+                p["address"] = f"{place}, Thrissur, Kerala {d['pin']}"
+            p["source"] = f"https://www.irinjalakudadiocese.com/parishes/{IJK_SLUGS[i - 1]}"
         for n, name, vicar, fchurch, addr, pat in IJK_FORANES:
             if re.search(pat, line):
                 p["forane"], p["vicar"], p["forane_church"] = "IJK-F" + n, vicar, True
                 p["address"] = addr.replace(" 680", ", Thrissur, Kerala 680")
-        for pat, extra in IJK_EXTRA.items():
-            if re.search(pat, line):
-                pin = extra.get("pin")
-                for k, v in extra.items():
-                    if k != "pin":
-                        p[k] = v
-                if pin and pin not in p["address"]:
-                    p["address"] = f"{place}, Thrissur, Kerala {pin}"
         if not p["masses"]:
             p["dummy"].append("masses")
         if not p["forane"]:
@@ -343,8 +386,8 @@ def irinjalakuda():
             "auxiliaries": "", "established": "1978-06-22",
             "address": "Bishop's House, P.B. No. 59, Irinjalakuda, Thrissur, Kerala 680 121",
             "phone": "0480 2826820, 0480 2826830", "email": "ijkbph@gmail.com", "website": "https://www.irinjalakudadiocese.com",
-            "source": f"Official site irinjalakudadiocese.com (parish list, forane vicars), fetched {FETCHED}",
-            "notes": "Parish names and forane vicars are real. The eparchy's site does not publish each parish's forane, vicar or Mass timings in a readable list, so those are left for the parishes to complete; placeholder Mass timings are marked [Dummy].",
+            "source": f"Official site irinjalakudadiocese.com (parish list, parish pages, forane vicars), fetched {FETCHED}",
+            "notes": "Parish names, forane vicars, parish vicars, assistant vicars, year established, PIN, phone and families are from the eparchy's parish pages. The site does not publish each parish's forane or Mass timings, so those are left for the parishes to complete; placeholder Mass timings are marked [Dummy].",
         },
         "foranes": foranes,
         "parishes": parishes,
@@ -426,6 +469,24 @@ def ernakulam():
     }
 
 
+# Parish festivals that are publicly documented. "rule" is MM-DD (fixed) or "sunday:<month>:<n>" (n-th Sunday,
+# -1 = last); "days" is how many days before (negative) and after the main day the festival runs.
+SPECIAL_FEASTS = {
+    "TCR-47": [{"rule": "sunday:11:2", "from": -3, "to": 1, "title": "Lourdes Palli Perunnal – cathedral feast",
+                "description": "Annual feast of the Lourdes Metropolitan Cathedral: main day on the second Sunday of November; begins on the Thursday before and ends on the Monday after.",
+                "source": "eventslate.com – Lourdes Church Thrissur Festival"},
+               {"rule": "02-11", "from": 0, "to": 0, "title": "Our Lady of Lourdes – titular day",
+                "description": "Memorial of Our Lady of Lourdes, patroness of the cathedral.", "source": "Liturgical calendar"}],
+    "TCR-73": [{"rule": "sunday:11:4", "from": -2, "to": 1, "title": "Puthenpally Perunnal – basilica feast",
+                "description": "Annual feast of the Basilica of Our Lady of Dolours: main day on the fourth Sunday of November; begins on the Friday before and ends on the Monday after.",
+                "source": "eventslate.com / traveltriangle.com"},
+               {"rule": "09-15", "from": 0, "to": 0, "title": "Feast of Our Lady of Dolours",
+                "description": "Feast of the patroness of the basilica.", "source": "trawell.in – Dolours Basilica"}],
+    "TCR-13": [{"rule": "10-24", "from": -1, "to": 0, "title": "Feast of St. Raphael (Malakhayude Perunnal)",
+                "description": "Ollur's famous feast of the Archangel Raphael, held on 23–24 October since 1839.",
+                "source": "Wikipedia – Feast of Saint Raphael, Ollur"}],
+}
+
 IMPORTANT_DAYS = [
     ("01-03", "St. Kuriakose Elias Chavara", "Feast of St. Kuriakose Elias Chavara, CMI."),
     ("06-08", "St. Mariam Thresia", "Feast of St. Mariam Thresia Chiramel Mankidiyan (Thrissur)."),
@@ -441,6 +502,8 @@ def main():
     for key, d in data.items():
         d["fetched"] = FETCHED
         d["important_days"] = [{"date": a, "title": b, "description": c} for a, b, c in IMPORTANT_DAYS]
+        for p in d["parishes"]:
+            p["special_feasts"] = SPECIAL_FEASTS.get(p["code"], [])
         with open(os.path.join(OUT, f"{key}.json"), "w", encoding="utf-8") as fh:
             json.dump(d, fh, ensure_ascii=False, indent=1)
         n = len(d["parishes"])

@@ -24,7 +24,7 @@ try {
     {
       headers: { Origin: "http://localhost:4173" },
       data: {
-        email: "admin@stmary.example",
+        email: "admin@lourdescathedral.example",
         password: process.env.SEED_PASSWORD,
       },
     },

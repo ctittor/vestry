@@ -66,7 +66,7 @@ All catechism tables use forced tenant RLS, and actions are written to the paris
 
 ## Demonstration accounts (local seed)
 
-`unit@stmary.example` (unit president), `catechism@stmary.example` (catechism head), `teacher@stmary.example` (catechism teacher), and the same for `@stjoseph.example`, using your local `SEED_PASSWORD`.
+`unit@lourdescathedral.example` (unit president), `catechism@lourdescathedral.example` (catechism head), `teacher@lourdescathedral.example` (catechism teacher), and the same for `@doloursbasilica.example`, using your local `SEED_PASSWORD`.
 
 ## Assumptions to confirm with the diocese
 

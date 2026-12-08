@@ -40,7 +40,7 @@ Synthetic test deployments allow privileged demo accounts to navigate without ma
 
 ## Verify
 
-Open /api/v1/health, then sign in with a seeded account. The test emails include operator@vestry.example, archdiocese@vestry.example, forane@vestry.example, admin@stmary.example and admin@stjoseph.example, using the private seed password. Click every permitted sidebar module; the breadcrumb and content must change. Production/test policies are covered separately in API and browser regression tests.
+Open /api/v1/health, then sign in with a seeded account. The test emails include operator@vestry.example, admin@thrissur-archdiocese.example, forane@thrissur-cathedral-forane.example, admin@lourdescathedral.example and admin@doloursbasilica.example, using the private seed password. Click every permitted sidebar module; the breadcrumb and content must change. Production/test policies are covered separately in API and browser regression tests.
 
 The runtime returns useful JSON setup errors for missing keys, unsafe database roles, missing migrations and unavailable databases. Passwords and connection URLs are never included in public diagnostics.
 

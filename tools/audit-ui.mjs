@@ -9,7 +9,7 @@ try {
   });
   const page = await context.newPage();
   await page.goto("http://localhost:4173");
-  await page.getByLabel("Email address").fill("admin@stmary.example");
+  await page.getByLabel("Email address").fill("admin@lourdescathedral.example");
   await page
     .getByLabel("Password", { exact: true })
     .fill(process.env.SEED_PASSWORD);

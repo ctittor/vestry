@@ -23,9 +23,9 @@ Run migrations and `npm run db:seed` in development. The synthetic accounts use 
 | Purpose | Login email |
 | --- | --- |
 | Super administrator | `operator@vestry.example` |
-| Archdiocese administrator | `archdiocese@vestry.example` |
-| St. Mary's parish administrator | `admin@stmary.example` |
-| St. Joseph's parish administrator | `admin@stjoseph.example` |
+| Archdiocese administrator | `admin@thrissur-archdiocese.example` |
+| Lourdes Metropolitan Cathedral (training parish) administrator | `admin@lourdescathedral.example` |
+| Our Lady of Dolours Basilica (training parish) administrator | `admin@doloursbasilica.example` |
 
 Open **http://localhost:5173** after `npm run dev`. These are local demonstration accounts. A fresh production database must use the bootstrap process and independent passwords, never the synthetic seed. Seed reruns do not reset existing passwords.
 

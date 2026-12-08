@@ -23,7 +23,7 @@ function watchErrors(page: Page) {
 
 test("report centre: browse, refine and download Excel and PDF", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await page.locator(".sidebar").getByRole("button", { name: "Reports", exact: true }).click();
   await expect(page.locator(".report-item").first()).toBeVisible();
   await expect(page.locator(".report-view h2")).toHaveText("Register coverage by status");
@@ -50,7 +50,7 @@ test("report centre: browse, refine and download Excel and PDF", async ({ page }
 
 test("learn Vestry shows role guides with progress", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "teacher@stmary.example");
+  await login(page, "teacher@lourdescathedral.example");
   await page.getByRole("button", { name: "Learn Vestry" }).click();
   await expect(page.locator(".help-hero h2")).toHaveText("Catechism teacher");
   await expect(page.locator(".help-guide h2")).toBeVisible();

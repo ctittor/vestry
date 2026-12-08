@@ -6,7 +6,7 @@ test('AWS-free test banner stays visible through login on mobile and desktop', a
   await page.setViewportSize({width:375,height:812});
   await page.goto('/');
   await expect(page.locator('.test-deployment-banner')).toContainText('Synthetic data only');
-  await page.getByLabel('Email address').fill('forane@vestry.example');
+  await page.getByLabel('Email address').fill('forane@thrissur-cathedral-forane.example');
   await page.getByLabel('Password',{exact:true}).fill(process.env.SEED_PASSWORD!);
   await page.getByRole('button',{name:'Sign in to workspace'}).click();
   await expect(page.locator('.account')).toBeVisible();

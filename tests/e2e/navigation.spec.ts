@@ -27,7 +27,7 @@ test("parish sidebar opens every available workspace module without being trappe
     if (r.url().includes("/api/v1/") && r.status() >= 400 && r.status() !== 401)
       failures.push(`${r.status()} ${new URL(r.url()).pathname}`);
   });
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   for (const name of [
     "Overview",
     "Members",
@@ -63,7 +63,7 @@ test("mandatory MFA has an explicit explanation and navigation cannot silently c
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, mfa_required: true } });
   });
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await expect(
     page.getByText("Complete security setup to unlock your workspace."),
   ).toBeVisible();

@@ -26,15 +26,15 @@ const noOverflow = async (page: Page) => expect(await page.evaluate(() => docume
 
 test("the parish office books a Mass, receives payment and prints the receipt", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "clerk@stmary.example");
+  await login(page, "clerk@lourdescathedral.example");
   await expect(page.locator(".bk-widget")).toBeVisible();
   await nav(page, "Bookings & receipts").click();
   await expect(page.locator(".bk-stats .stat-card")).toHaveCount(4);
   await expect(page.locator(".bk-trend-bar")).toHaveCount(6);
   await accessible(page);
   // Each sub-parish has its own dashboard.
-  await page.locator(".bk-station-switch button", { hasText: "St. Joseph's Chapel" }).click();
-  await expect(page.locator(".bk-station-switch button.selected")).toHaveText(/St\. Joseph's Chapel/);
+  await page.locator(".bk-station-switch button", { hasText: "Underground Shrine (Crypt)" }).click();
+  await expect(page.locator(".bk-station-switch button.selected")).toHaveText(/Underground Shrine/);
   await expect(page.locator(".bk-stats .stat-card").first()).toBeVisible();
 
   // New booking through the detail entry form, paid at the counter.
@@ -108,7 +108,7 @@ test("the parish office books a Mass, receives payment and prints the receipt", 
 
 test("parish authorities adjust booking types and sub-parishes", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await nav(page, "Bookings & receipts").click();
   await page.getByRole("tab", { name: /Types, sub-parishes/ }).click();
   await expect(page.locator(".bk-printer-card h2")).not.toBeEmpty();
@@ -130,14 +130,14 @@ test("parish authorities adjust booking types and sub-parishes", async ({ page }
 
 test("the archdiocese and forane follow collections across parishes", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "archdiocese@vestry.example");
+  await login(page, "admin@thrissur-archdiocese.example");
   await expect(page.locator(".bk-widget")).toBeVisible();
   await nav(page, "Bookings & receipts").click();
   await expect(page.locator(".bk-stats .stat-card")).toHaveCount(4);
-  const row = page.locator(".bk-table tbody tr.clickable", { hasText: /St\. Mary/ }).first();
-  await row.getByRole("button", { name: /St\. Mary/ }).click();
-  await expect(row.getByRole("button", { name: /St\. Mary/ })).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator(".bk-subrow", { hasText: "St. Joseph's Chapel" }).first()).toBeVisible();
+  const row = page.locator(".bk-table tbody tr.clickable", { hasText: /Lourdes Metropolitan Cathedral/ }).first();
+  await row.getByRole("button", { name: /Lourdes Metropolitan Cathedral/ }).click();
+  await expect(row.getByRole("button", { name: /Lourdes Metropolitan Cathedral/ })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator(".bk-subrow", { hasText: "Underground Shrine (Crypt)" }).first()).toBeVisible();
   await accessible(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await noOverflow(page);
@@ -165,8 +165,8 @@ test("the super administrator chooses receipt printers", async ({ page }) => {
   await expect(card).toBeVisible();
   const sample = await page.request.get(await card.getByRole("link", { name: "Sample receipt" }).getAttribute("href") as string);
   expect(sample.status()).toBe(200);
-  await page.getByLabel("Find a parish").fill("STMARY");
-  const parishRow = page.locator(".bk-table tbody tr:not(.bk-subrow)", { hasText: "STMARY" }).first();
+  await page.getByLabel("Find a parish").fill("TCR-47");
+  const parishRow = page.locator(".bk-table tbody tr:not(.bk-subrow)", { hasText: "TCR-47" }).first();
   const select = parishRow.getByRole("combobox");
   await select.selectOption({ label: name });
   await expect(parishRow.locator("td").nth(1)).toContainText(name);
@@ -182,6 +182,6 @@ test("the super administrator chooses receipt printers", async ({ page }) => {
 });
 
 test("community roles never see bookings", async ({ page }) => {
-  await login(page, "unit@stmary.example");
+  await login(page, "unit@lourdescathedral.example");
   await expect(nav(page, "Bookings & receipts")).toHaveCount(0);
 });

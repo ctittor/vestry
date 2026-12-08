@@ -36,9 +36,9 @@ Open **http://localhost:5173**. All demonstration accounts use the local `.env` 
 
 | Login email | Demonstration scope |
 | --- | --- |
-| `forane@vestry.example` | St. Mary Forane; St. Mary's parish and parishes deliberately assigned to that forane |
-| `forane.stjoseph@vestry.example` | St. Joseph Forane; St. Joseph's parish and its assigned parishes |
-| `archdiocese@vestry.example` | Archdiocese administration |
+| `forane@thrissur-cathedral-forane.example` | Thrissur Cathedral Forane: Lourdes Metropolitan Cathedral and the other parishes of the forane |
+| `forane@thrissur-basilica-forane.example` | Thrissur Basilica Forane: Our Lady of Dolours Basilica and the other parishes of the forane |
+| `admin@thrissur-archdiocese.example` | Archdiocese administration |
 | `operator@vestry.example` | Super administration |
 
 The seed creates only synthetic demonstration assignments and a sample visitation activity. Existing non-demonstration parish-to-forane mappings remain unassigned for confirmation. Seed reruns do not reset existing account passwords or overwrite an existing parish assignment.

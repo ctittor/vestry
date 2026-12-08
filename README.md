@@ -12,9 +12,9 @@ See the [archdiocese and parish onboarding guide](docs/ARCHDIOCESE_GUIDE.md) for
 
 **Many archdioceses.** The super administrator adds and controls any number of archdioceses (any rite), switches between them from the top bar, and can create a view-only **Overseer** who sees everything and changes nothing. See [archdioceses and the Overseer](docs/ARCHDIOCESES_AND_OVERSEER.md). Local Overseer account: `overseer@vestry.example`.
 
-**Real church directory.** The Archeparchy of Thrissur, the Eparchy of Irinjalakuda and the Major Archeparchy of Ernakulam–Angamaly (foranes, 718 parishes, clergy, Mass timings, feasts) load with `npm run db:seed:directory` (also part of `npm run db:seed`). Placeholders for details the sources do not publish are marked **[Dummy]**; the demo parishes are labelled *Demo – dummy data*. See [real data sources](docs/REAL_DATA_SOURCES.md). Apply migrations through 024.
+**Real church directory.** The Archeparchy of Thrissur, the Eparchy of Irinjalakuda and the Major Archeparchy of Ernakulam–Angamaly (foranes, 718 parishes, clergy, Mass timings, feasts) load with `npm run db:seed:directory` (also part of `npm run db:seed`). Placeholders for details the sources do not publish are marked **[Dummy]**. The old demo archdiocese and parishes are gone: the Lourdes Metropolitan Cathedral and the Dolours Basilica in Thrissur are the training parishes, holding sample (dummy) members and records. See [real data sources](docs/REAL_DATA_SOURCES.md). Apply migrations through 024.
 
-The [forane guide and research](docs/FORANE_GUIDE.md) covers Syro-Malabar responsibilities, forane logins, parish assignments, visitations, meetings, catechesis, private office records and report review. Apply migrations through 015. Local forane accounts: `forane@vestry.example` and `forane.stjoseph@vestry.example`, using the same private `SEED_PASSWORD`.
+The [forane guide and research](docs/FORANE_GUIDE.md) covers Syro-Malabar responsibilities, forane logins, parish assignments, visitations, meetings, catechesis, private office records and report review. Apply migrations through 015. Local forane accounts: `forane@thrissur-cathedral-forane.example` and `forane@thrissur-basilica-forane.example`, using the same private `SEED_PASSWORD`.
 
 ## Local development
 
@@ -23,9 +23,9 @@ The [forane guide and research](docs/FORANE_GUIDE.md) covers Syro-Malabar respon
 3. `npm ci`
 4. `docker compose up -d db redis`
 5. `npm run db:migrate`
-6. Set a private `SEED_PASSWORD` in `.env`, then `npm run db:seed` for **synthetic development data only**.
+6. Set a private `SEED_PASSWORD` in `.env`, then `npm run db:seed`: it loads the real church directory and two training parishes with sample (dummy) records. `npm run db:fresh` empties a test database and does steps 5–6 again.
 7. `npm run dev`
-8. Open **http://localhost:4000** (redirects to the development website on port 5173). Use `operator@vestry.example` for super administration, `archdiocese@vestry.example` for archdiocese administration, or `admin@stmary.example`, `priest@stmary.example`, `clerk@stmary.example`, `auditor@stmary.example` for parish access, with the local `SEED_PASSWORD`. The second isolated parish uses `@stjoseph.example`. Central users select a parish from the directory before accessing its records.
+8. Open **http://localhost:4000** (redirects to the development website on port 5173). Use `operator@vestry.example` for super administration, `admin@thrissur-archdiocese.example` for archdiocese administration, or `admin@lourdescathedral.example`, `priest@lourdescathedral.example`, `clerk@lourdescathedral.example`, `auditor@lourdescathedral.example` for parish access, with the local `SEED_PASSWORD`. The second isolated parish uses `@doloursbasilica.example`. Central users select a parish from the directory before accessing its records.
 
 The development UI uses port 5173 and exits if it is already occupied, instead of switching to an address rejected by the API's origin protection. If Vestry is already running, reuse **http://localhost:5173**.
 
@@ -43,7 +43,7 @@ This is a working core implementation, not an independently approved production 
 
 See [verification](docs/VERIFICATION.md), [deployment](docs/DEPLOYMENT.md), [backup and recovery](docs/BACKUP_AND_RECOVERY.md), [architecture](docs/ARCHITECTURE.md) and the role-specific guides in `docs/`.
 
-**New:** parish clergy, ceremony officiants, the parish calendar (feasts and Mass timings), unit-president logins and the catechism module are described in [parish life and catechism](docs/PARISH_LIFE_AND_CATECHISM.md). Apply migrations through 017. Extra local accounts: `unit@stmary.example`, `catechism@stmary.example`, `teacher@stmary.example`.
+**New:** parish clergy, ceremony officiants, the parish calendar (feasts and Mass timings), unit-president logins and the catechism module are described in [parish life and catechism](docs/PARISH_LIFE_AND_CATECHISM.md). Apply migrations through 017. Extra local accounts: `unit@lourdescathedral.example`, `catechism@lourdescathedral.example`, `teacher@lourdescathedral.example`.
 
 **New:** archdiocese-wide certificate templates (7 certificates × 10 designs) with parish letterheads, the access control centre (modules, role permissions, value lists, register fields, accounts) and password change/reset are described in [certificates, access control and passwords](docs/CERTIFICATES_AND_ACCESS_CONTROL.md). Apply migrations through 018.
 

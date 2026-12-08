@@ -16,7 +16,7 @@ async function accessible(page: Page) {
 }
 
 test("parish calendar, clergy and officiant field for parish staff", async ({ page }) => {
-  await login(page, "admin@stmary.example");
+  await login(page, "admin@lourdescathedral.example");
   await page.getByRole("button", { name: "Parish calendar" }).click();
   await expect(page.getByRole("heading", { name: "Parish calendar" })).toBeVisible();
   await expect(page.locator(".month-grid")).toBeVisible();
@@ -33,7 +33,7 @@ test("parish calendar, clergy and officiant field for parish staff", async ({ pa
 });
 
 test("unit president lands on their unit and records a family; no registers", async ({ page }) => {
-  await login(page, "unit@stmary.example");
+  await login(page, "unit@lourdescathedral.example");
   await expect(page.locator(".unit-hero")).toBeVisible();
   await expect(page.getByRole("button", { name: "Registers", exact: true })).toHaveCount(0);
   await accessible(page);
@@ -47,7 +47,7 @@ test("unit president lands on their unit and records a family; no registers", as
 
 test("catechism teacher sees only assigned classes; mobile layout fits", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await login(page, "teacher@stmary.example");
+  await login(page, "teacher@lourdescathedral.example");
   await expect(page.getByRole("heading", { name: "My catechism classes" })).toBeVisible();
   await expect(page.locator(".class-card:not(.view-only)")).toHaveCount(1);
   await expect(page.locator(".class-card.view-only")).not.toHaveCount(0);

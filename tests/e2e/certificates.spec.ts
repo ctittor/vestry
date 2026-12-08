@@ -25,7 +25,7 @@ function watchErrors(page: Page) {
 
 test("archdiocese sees ten designs per certificate and the access control centre", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "archdiocese@vestry.example");
+  await login(page, "admin@thrissur-archdiocese.example");
   await page.getByRole("button", { name: "Certificate templates" }).click();
   await expect(page.locator(".template-card")).toHaveCount(10);
   await expect(page.locator(".template-card.active")).toHaveCount(1);
@@ -39,18 +39,18 @@ test("archdiocese sees ten designs per certificate and the access control centre
     await page.getByRole("tab", { name: tab }).click();
     await expect(page.locator(".loading")).toHaveCount(0);
   }
-  await page.getByLabel("Search accounts").fill("stmary.example");
-  await expect(page.getByText("priest@stmary.example")).toBeVisible();
+  await page.getByLabel("Search accounts").fill("lourdescathedral.example");
+  await expect(page.getByText("priest@lourdescathedral.example")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test("priest prepares a certificate with a live preview on desktop and mobile", async ({ page }) => {
   const errors = watchErrors(page);
-  await login(page, "priest@stmary.example");
+  await login(page, "priest@lourdescathedral.example");
   await page.getByRole("button", { name: "Certificates", exact: true }).click();
   await page.locator(".candidate-list button").first().click();
   await expect(page.locator(".issue-preview .cert-page")).toBeVisible();
-  await expect(page.locator(".issue-preview .cert-church")).toContainText("St. Mary");
+  await expect(page.locator(".issue-preview .cert-church")).toContainText("Lourdes");
   await accessible(page);
   await page.setViewportSize({ width: 360, height: 760 });
   await expect(page.locator(".issue-preview .cert-page")).toBeVisible();
@@ -59,7 +59,7 @@ test("priest prepares a certificate with a live preview on desktop and mobile", 
 });
 
 test("members change their own password from My account", async ({ page }) => {
-  await login(page, "clerk@stmary.example");
+  await login(page, "clerk@lourdescathedral.example");
   await page.goto("/#My%20account");
   await expect(page.getByRole("heading", { name: "Change your password" })).toBeVisible();
   await page.getByLabel("New password", { exact: true }).fill("weak");
