@@ -457,7 +457,10 @@ api.use(async (req, res, next) => {
     );
   // Super administrator and Overseer: optional focus on one archdiocese (top-bar switch). Every central
   // query that already scopes by the user's archdiocese then shows only that archdiocese.
-  const focus = req.get("X-Archdiocese-Id");
+  // Downloads opened as plain links carry the focus in the query string instead (GET only).
+  const focus =
+    req.get("X-Archdiocese-Id") ||
+    (["GET", "HEAD"].includes(req.method) && typeof req.query.archdiocese_focus === "string" ? req.query.archdiocese_focus : undefined);
   if (superRole(s.role) && focus && focus !== "all") {
     const valid = uuid.safeParse(focus);
     const row = valid.success ? (await pool.query("SELECT id FROM archdioceses WHERE id=$1", [valid.data])).rows[0] : null;
@@ -2600,8 +2603,15 @@ if (
 app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
   if (res.headersSent) return;
   const validation = err instanceof z.ZodError;
+  // Database busy: pool wait exceeded, statement timeout (57014) or too many connections (53300).
+  const busy =
+    !err.status &&
+    (/timeout exceeded when trying to connect|Connection terminated due to connection timeout/i.test(String(err.message)) ||
+      err.code === "57014" ||
+      err.code === "53300");
   const status =
     err.status ||
+    (busy ? 503 : 0) ||
     (validation
       ? 400
       : err.code === "23505"
@@ -2615,7 +2625,9 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
             : 500);
   const message = validation
     ? err.issues.map((i: any) => `${i.path.join(".")}: ${i.message}`).join("; ")
-    : status === 500
+    : busy
+      ? "The database took too long to answer. Try again in a moment; if it keeps happening, narrow the report to one archdiocese or forane."
+      : status === 500
       ? "Something went wrong. Try again or contact your administrator."
       : err.code === "23505"
         ? "That reference already exists."
@@ -2635,6 +2647,7 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
         requestId: req.requestId,
         status,
         code: err.code || err.name,
+        ...(status >= 500 ? { message: String(err.message || "").slice(0, 200) } : {}),
       }),
     );
   res.status(status).json({ error: message, requestId: req.requestId });

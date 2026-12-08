@@ -28,8 +28,14 @@ export const setChangeReason = (reason: string) => {
   changeReason = reason;
 };
 export const getChangeReason = () => changeReason;
+// Plain links (downloads, images) cannot send headers, so they carry the open parish, or else the archdiocese in
+// focus, in the query string.
 export const parishQuery = () =>
-  parishId ? "&parish_id=" + encodeURIComponent(parishId) : "";
+  parishId
+    ? "&parish_id=" + encodeURIComponent(parishId)
+    : archdioceseFocus
+      ? "&archdiocese_focus=" + encodeURIComponent(archdioceseFocus)
+      : "";
 export function setCsrf(v: string) {
   csrf = v;
 }

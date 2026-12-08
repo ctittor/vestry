@@ -4644,3 +4644,8 @@ a.button.disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Report that failed to load: retry under the message */
+.report-retry {
+  padding: 0 1.25rem 1.25rem;
+}

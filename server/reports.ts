@@ -911,7 +911,7 @@ const reports: Report[] = [
     ],
     async run(_db, req) {
       const parishes = (
-        await pool.query(
+        await _db.query(
           `SELECT t.id,t.name,t.code,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
            WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
@@ -957,27 +957,25 @@ const reports: Report[] = [
     ],
     async run(_db, req) {
       const parishes = (
-        await pool.query(
+        await _db.query(
           `SELECT t.id,t.name,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
            WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
         )
       ).rows;
-      // Each parish is read in its own RLS scope; the reads run concurrently (the pool limits parallelism).
-      const rows = await Promise.all(
-        parishes.map((p) =>
-          scoped(p.id, async (db) => ({
-            forane: p.forane,
-            name: p.name,
-            ...(
-              await db.query(`SELECT (SELECT label FROM catechism_years WHERE is_current LIMIT 1) AS year,
-                (SELECT count(*)::int FROM catechism_classes c JOIN catechism_years y ON y.id=c.year_id AND y.is_current) AS classes,
-                (SELECT count(*)::int FROM catechism_students WHERE status='active') AS students,
-                (SELECT count(*)::int FROM catechism_teachers WHERE status='active') AS teachers`)
-            ).rows[0],
-          })),
+      // One query for every parish in scope (migration 025) instead of one transaction per parish, which timed out
+      // on hosted databases once the super administrator's scope held several archdioceses.
+      const counts = new Map(
+        (await _db.query("SELECT * FROM catechism_overview($1,$2)", [req.user.archdiocese_id || null, req.user.forane_id || null])).rows.map(
+          (r: Record<string, any>) => [r.tenant_id as string, r],
         ),
       );
+      const rows = parishes
+        .filter((p) => counts.has(p.id))
+        .map((p) => {
+          const c = counts.get(p.id)!;
+          return { forane: p.forane, name: p.name, year: c.year, classes: c.classes, students: c.students, teachers: c.teachers };
+        });
       return { rows, summary: [{ label: "Parishes", value: rows.length }, { label: "Students", value: total(rows, "students") }, { label: "Teachers", value: total(rows, "teachers") }] };
     },
   },
@@ -1059,32 +1057,32 @@ const reports: Report[] = [
     ],
     async run(_db, req, p) {
       const parishes = (
-        await pool.query(
+        await _db.query(
           `SELECT t.id,t.name,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
            WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
         )
       ).rows;
       const labels: Record<string, string> = { trustee: "Trustees", administrator: "Administrators", office_staff: "Parish office staff", council: "Parish council", committee: "Committees & associations", other: "Other" };
-      const perParish = await Promise.all(
-        parishes.map((parish) =>
-          scoped(parish.id, async (db) =>
-            (
-              await db.query(
-              "SELECT category,position,name,phone,term_end FROM parish_team WHERE status='current' AND ($1::text IS NULL OR category=$1) ORDER BY array_position(ARRAY['trustee','administrator','office_staff','council','committee','other'],category),sort_order,name",
-              [p.kind || null],
-            )
-            ).rows.map((r) => ({ forane: parish.forane, parish: parish.name, group: labels[r.category], position: r.position, name: r.name, phone: r.phone, term_end: r.term_end })),
-          ),
-        ),
+      // One query across every parish in scope (migration 025).
+      const team = (
+        await _db.query("SELECT * FROM parish_team_across($1,$2,$3)", [req.user.archdiocese_id || null, req.user.forane_id || null, p.kind || null])
+      ).rows;
+      const byParish = new Map<string, Record<string, any>[]>();
+      for (const r of team) {
+        const list = byParish.get(r.tenant_id);
+        if (list) list.push(r);
+        else byParish.set(r.tenant_id, [r]);
+      }
+      const rows: Record<string, unknown>[] = parishes.flatMap((parish) =>
+        (byParish.get(parish.id) || []).map((r) => ({ forane: parish.forane, parish: parish.name, group: labels[r.category], position: r.position, name: r.name, phone: r.phone, term_end: r.term_end })),
       );
-      const rows: Record<string, unknown>[] = perParish.flat();
       return {
         rows,
         summary: [
           { label: "Parishes", value: parishes.length },
           { label: "People", value: rows.length },
-          { label: "Parishes with no team recorded", value: parishes.filter((x) => !rows.some((r) => r.parish === x.name)).length },
+          { label: "Parishes with no team recorded", value: parishes.filter((x) => !byParish.has(x.id)).length },
         ],
       };
     },

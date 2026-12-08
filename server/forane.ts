@@ -484,19 +484,19 @@ router.get("/foranes/:id/dashboard", async (req, res) => {
     };
   });
   const totals = { units: 0, households: 0, members: 0 };
-  const perParish = await Promise.all(
-    result.parishes.map((p: Record<string, any>) =>
-      scoped(
-        p.id,
-        async (db) =>
-          (
-            await db.query(
-              "SELECT (SELECT count(*)::int FROM parish_units) AS units,(SELECT count(*)::int FROM households) AS households,(SELECT count(*)::int FROM persons) AS members",
-            )
-          ).rows[0],
-      ),
-    ),
+  // One query for the forane's parishes (migration 025) instead of one transaction per parish.
+  const ids = result.parishes.map((p: Record<string, any>) => p.id);
+  const counted = new Map(
+    ids.length
+      ? (
+          await officeScoped(req.user, (db) => db.query("SELECT tenant_id,units,households,members FROM parish_counts($1::uuid[])", [ids]))
+        ).rows.map((r: Record<string, any>) => [r.tenant_id as string, r])
+      : [],
   );
+  const perParish = result.parishes.map((p: Record<string, any>) => {
+    const c = counted.get(p.id);
+    return { units: c?.units ?? 0, households: c?.households ?? 0, members: c?.members ?? 0 };
+  });
   for (const [i, p] of result.parishes.entries()) {
     const c = perParish[i];
     Object.assign(p, c);

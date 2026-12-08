@@ -152,3 +152,29 @@ test("a parish dashboard shows Archdiocese › Forane › Parish", async ({ page
   await expect(trail).toContainText("Thrissur Cathedral Forane");
   await expect(trail).toContainText("Lourdes Metropolitan Cathedral");
 });
+
+test("central reports open for every archdiocese and downloads keep the archdiocese in view", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await login(page, "operator@vestry.example");
+  await nav(page, "Reports").click();
+  const items = page.locator(".report-item");
+  await expect(items.first()).toBeVisible();
+  for (const title of ["Parish statistics", "Catechism across parishes", "Bookings and collections across parishes", "Trustees and staff across parishes"]) {
+    await page.locator(".report-item", { hasText: title }).first().click();
+    await expect(page.locator(".report-view h2")).toHaveText(title);
+    await expect(page.locator(".report-view .report-summary")).toBeVisible();
+    await expect(page.locator(".report-view .error")).toHaveCount(0);
+  }
+  // With one archdiocese in view, the report and its Excel download cover only that archdiocese.
+  await page.getByLabel("Archdiocese in view").selectOption({ label: "Irinjalakuda" });
+  await nav(page, "Reports").click();
+  await page.locator(".report-item", { hasText: "Catechism across parishes" }).first().click();
+  await expect(page.locator(".report-summary")).toContainText("161");
+  const href = await page.getByRole("link", { name: "Excel" }).getAttribute("href");
+  expect(href).toContain("archdiocese_focus=");
+  const download = await page.request.get(href!);
+  expect(download.status()).toBe(200);
+  await page.getByLabel("Archdiocese in view").selectOption({ index: 0 });
+  expect(errors).toEqual([]);
+});

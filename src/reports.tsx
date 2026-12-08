@@ -128,14 +128,14 @@ export function ReportCenter({ groups, heading = true }: { groups?: string[]; he
               {!grouped.length && <p className="muted small-pad">No report matches “{filter}”.</p>}
             </div>
           </aside>
-          {selected && <ReportView key={selected} reportKey={selected} />}
+          {selected && <ReportView key={selected} reportKey={selected} entry={catalog.find((r) => r.key === selected)} />}
         </div>
       )}
     </>
   );
 }
 
-function ReportView({ reportKey }: { reportKey: string }) {
+function ReportView({ reportKey, entry }: { reportKey: string; entry?: Row }) {
   const [params, setParams] = useState<Record<string, string>>({});
   const [purposeDraft, setPurposeDraft] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -143,6 +143,7 @@ function ReportView({ reportKey }: { reportKey: string }) {
   const [personal, setPersonal] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const q = query(params, purpose);
   useEffect(() => {
     let live = true;
@@ -165,7 +166,7 @@ function ReportView({ reportKey }: { reportKey: string }) {
     return () => {
       live = false;
     };
-  }, [reportKey, q]);
+  }, [reportKey, q, attempt]);
   const needsChoice = data?.params?.find((p: Row) => p.required && !params[p.key]);
   const canDownload = Boolean(data) && !needsChoice && (!personal || purpose.length >= 5);
   const href = (format: string) => `/api/v1/reports/export/${reportKey}?format=${format}&${q}${parishQuery()}`;
@@ -174,8 +175,8 @@ function ReportView({ reportKey }: { reportKey: string }) {
       <div className="report-head">
         <div>
           <p className="eyebrow-small">{data?.filters?.length ? data.filters.join(" · ") : "Report"}</p>
-          <h2>{data?.title || "Loading report…"}</h2>
-          {data?.description && <p className="muted">{data.description}</p>}
+          <h2>{data?.title || entry?.title || "Loading report…"}</h2>
+          {(data?.description || entry?.description) && <p className="muted">{data?.description || entry?.description}</p>}
         </div>
         <div className="report-actions">
           <a className={"button secondary" + (canDownload ? "" : " disabled")} aria-disabled={!canDownload} href={canDownload ? href("xlsx") : undefined} download>
@@ -229,6 +230,13 @@ function ReportView({ reportKey }: { reportKey: string }) {
         </p>
       )}
       <ErrorBox error={error} />
+      {error && !loading && (
+        <div className="report-retry">
+          <button type="button" className="button secondary small" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </div>
+      )}
       {loading ? (
         <Loading />
       ) : personal && !purpose ? (

@@ -122,6 +122,21 @@ test("loading a directory creates the hierarchy, clergy and calendar once, and k
   assert.equal(none.length, 0);
   const all = await officeScoped({ role: "overseer" } as any, async (db) => (await db.query("SELECT count(*)::int AS n FROM parish_statistics(NULL,NULL)")).rows[0].n);
   assert.ok(all >= 2);
+  // Catechism, parish team and directory counts use the same office scope (migration 025).
+  for (const sql of ["SELECT * FROM catechism_overview(NULL,NULL)", "SELECT * FROM parish_team_across(NULL,NULL,NULL)"]) {
+    const rows = await officeScoped({ role: "archdiocese_admin", archdiocese_id: aid } as any, async (db) => (await db.query(sql)).rows);
+    const ids = new Set(own.map((r) => r.tenant_id));
+    assert.ok(rows.every((r) => ids.has(r.tenant_id)), sql);
+    assert.equal((await officeScoped({ role: "admin" } as any, async (db) => (await db.query(sql)).rows)).length, 0, sql);
+  }
+  assert.equal((await officeScoped({ role: "archdiocese_admin", archdiocese_id: aid } as any, async (db) => (await db.query("SELECT * FROM catechism_overview(NULL,NULL)")).rows)).length, 2);
+  const counted = await officeScoped({ role: "archdiocese_admin", archdiocese_id: aid } as any, async (db) =>
+    (await db.query("SELECT * FROM parish_counts($1::uuid[])", [[...own.map((r) => r.tenant_id), randomUUID()]])).rows,
+  );
+  assert.equal(counted.length, 2);
+  const foreign = (await pool.query("SELECT id FROM tenants WHERE archdiocese_id<>$1 LIMIT 1", [aid])).rows[0];
+  if (foreign)
+    assert.equal((await officeScoped({ role: "archdiocese_admin", archdiocese_id: aid } as any, async (db) => (await db.query("SELECT * FROM parish_counts($1::uuid[])", [[foreign.id]])).rows)).length, 0);
 
   // Placeholders can be cleared in one step once the parishes confirm their timings.
   assert.equal(await removeDummy(`DT${s}`), 1);

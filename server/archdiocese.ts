@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { hash } from "@node-rs/argon2";
 import { pool, scoped, audit } from "./db.js";
+import { officeScoped } from "./hierarchy.js";
 import { allowed, centralRole, token, digest, roles, staffAdjustable, superRole } from "./security.js";
 import { deliverToken } from "./mail.js";
 
@@ -36,26 +37,20 @@ router.get("/archdiocese/overview", async (req, res) => {
       [...params, (page - 1) * 25],
     )
   ).rows;
-  // Counts are read inside each parish's own RLS scope; the 25 small reads run concurrently.
-  const items = await Promise.all(
-    parishes.map((parish) =>
-      scoped(parish.id, async (db) => ({
-        ...parish,
-        ...(
-          await db.query(
-            `SELECT
-    (SELECT count(*)::int FROM parish_units) AS units,
-    (SELECT count(*)::int FROM households) AS households,
-    (SELECT count(*)::int FROM persons) AS members,
-    (SELECT count(*)::int FROM households WHERE unit_id IS NULL) AS unassigned_households,
-    (SELECT count(*)::int FROM persons WHERE household_id IS NULL) AS unassigned_members,
-    (SELECT count(*)::int FROM users WHERE tenant_id=$1) AS staff`,
-            [parish.id],
+  // Counts for the page's parishes come from one query in the office's scope (migration 025).
+  const counts = new Map<string, Record<string, any>>(
+    parishes.length
+      ? (
+          await officeScoped(req.user, (db) =>
+            db.query("SELECT * FROM parish_counts($1::uuid[])", [parishes.map((p) => p.id)]),
           )
-        ).rows[0],
-      })),
-    ),
+        ).rows.map((r: Record<string, any>) => [r.tenant_id as string, r])
+      : [],
   );
+  const items = parishes.map((parish) => {
+    const { tenant_id: _id, ...c } = counts.get(parish.id) || { tenant_id: parish.id, units: 0, households: 0, members: 0, unassigned_households: 0, unassigned_members: 0, staff: 0 };
+    return { ...parish, ...c };
+  });
   res.json({ items, total, page, limit: 25 });
 });
 router.get("/archdiocese/users", async (req, res) => {
