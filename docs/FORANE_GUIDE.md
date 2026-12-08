@@ -46,8 +46,8 @@ The seed creates only synthetic demonstration assignments and a sample visitatio
 ## Create a forane and its login
 
 1. Sign in as archdiocese or super administrator and enter **Reason for changes** in the oversight banner.
-2. Open **Foranes → Add forane**. Record name, uppercase code, vicar, office email and address. A super administrator also chooses the archdiocese.
-3. Open **Parish directory** and choose the correct forane in each existing parish row. Newly created parishes require an active forane in their creation form.
+2. Open **Foranes → Add forane**. Record name, uppercase code, vicar, office email and address. A super administrator first chooses the **Archdiocese** the forane belongs to (required); an archdiocese office's forane goes into its own archdiocese. A forane stays in the archdiocese it was created in. Every forane card shows its archdiocese, and the **Archdiocese** filter shows one archdiocese's foranes.
+3. Open **Parish directory** and choose the correct forane in each existing parish row. Newly created parishes require an archdiocese and then an active forane of that archdiocese in their creation form.
 4. Open the forane and choose **Edit forane** to designate its **Forane church (head parish)**. Only a parish assigned to that forane can be selected.
 5. Choose **Add forane user**, enter the administrator name/email and an initial password of at least 14 characters. Share the login privately.
 6. The forane administrator signs in at the same site address. The initial screen is its own **Forane dashboard**.

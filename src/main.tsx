@@ -1004,6 +1004,7 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
           }).format(new Date())}
         </div>
       </div>
+      <HierarchyTrail items={[session.archdiocese?.name, session.forane?.name || (session.tenant ? "Forane not assigned" : null), session.tenant?.name]} />
       <DirectoryProfile tenant={session.tenant} />
       <section className="hero-banner">
         <span className="glow-orb" aria-hidden="true" />
@@ -5062,11 +5063,19 @@ function ParishProvisionForm({
   onSaved: (r: Row) => void;
 }) {
   const { session } = useApp();
-  const [v, setV] = useState<Row>({ forane_id: session.user.forane_id || "" }),
+  const active = foranes.filter((f) => f.status === "active");
+  // Archdiocese → Forane → Parish: choose the archdiocese first, then one of its foranes.
+  const archdioceses = [...new Map(active.map((f) => [f.archdiocese_id, { id: f.archdiocese_id, name: f.archdiocese_name || "Archdiocese" }])).values()].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  const initialForane = active.find((f) => f.id === session.user.forane_id);
+  const [v, setV] = useState<Row>({ forane_id: initialForane?.id || "" }),
+    [arch, setArch] = useState<string>(initialForane?.archdiocese_id || session.archdiocese?.id || (archdioceses.length === 1 ? archdioceses[0].id : "")),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const choices = active.filter((f) => !arch || f.archdiocese_id === arch);
   return (
-    <Modal title="Add a parish and administrator" onClose={onClose}>
+    <Modal title="Add a parish and administrator" subtitle="Every parish belongs to a forane, and every forane to an archdiocese." onClose={onClose}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -5082,23 +5091,51 @@ function ParishProvisionForm({
       >
         <div className="modal-body">
           <ErrorBox error={error} />
+          {archdioceses.length > 1 ? (
+            <Field label="Archdiocese">
+              <select
+                required
+                value={arch}
+                onChange={(e) => {
+                  setArch(e.target.value);
+                  setV({ ...v, forane_id: "" });
+                }}
+              >
+                <option value="">Choose the archdiocese</option>
+                {archdioceses.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            archdioceses[0] && (
+              <div className="readonly-field">
+                <span>Archdiocese</span>
+                <strong>
+                  <Landmark size={15} aria-hidden="true" />
+                  {archdioceses[0].name}
+                </strong>
+              </div>
+            )
+          )}
           <Field label="Assigned forane">
             <select
               required
+              disabled={archdioceses.length > 1 && !arch}
               value={v.forane_id}
               onChange={(e) => setV({ ...v, forane_id: e.target.value })}
             >
-              <option value="">Choose a forane</option>
-              {foranes
-                .filter((f) => f.status === "active")
-                .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
+              <option value="">{archdioceses.length > 1 && !arch ? "Choose the archdiocese first" : "Choose a forane"}</option>
+              {choices.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
             </select>
           </Field>
-          {!foranes.some((f) => f.status === "active") && (
+          {!active.length && (
             <p>
               Create an active forane in the Foranes module before adding a
               parish.
@@ -5139,12 +5176,28 @@ function ParishProvisionForm({
     </Modal>
   );
 }
+/** Where a forane or parish sits: Archdiocese → Forane → Parish. */
+function HierarchyTrail({ items }: { items: (string | null | undefined)[] }) {
+  const parts = items.filter(Boolean) as string[];
+  return (
+    <nav className="hierarchy-trail" aria-label="Church hierarchy">
+      <ol>
+        {parts.map((p, i) => (
+          <li key={i} aria-current={i === parts.length - 1 ? "page" : undefined}>
+            {p}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
 function Foranes() {
   const { session } = useApp();
   const { data, error, reload } = useData("/foranes");
   const [selected, setSelected] = useState(""),
     [create, setCreate] = useState(false),
-    [query, setQuery] = useState("");
+    [query, setQuery] = useState(""),
+    [arch, setArch] = useState("");
   if (selected)
     return (
       <ForaneDashboard
@@ -5155,15 +5208,59 @@ function Foranes() {
         }}
       />
     );
+  const archdioceses: Row[] = data?.archdioceses || [];
+  const several = archdioceses.length > 1;
+  const items: Row[] = (data?.items || []).filter(
+    (f: Row) =>
+      (!arch || f.archdiocese_id === arch) &&
+      (f.name + " " + f.code + " " + (f.archdiocese_name || "") + " " + (f.vicar_name || "")).toLowerCase().includes(query.toLowerCase()),
+  );
+  // Group the cards under their archdiocese when more than one archdiocese is in view.
+  const groups = several
+    ? archdioceses
+        .map((a) => ({ a, foranes: items.filter((f) => f.archdiocese_id === a.id) }))
+        .filter((g) => g.foranes.length)
+    : [{ a: archdioceses[0], foranes: items }];
+  const card = (f: Row) => (
+    <article className="panel forane-card" key={f.id}>
+      <div className="forane-card-heading">
+        <span className="household-icon">
+          <Church size={26} />
+        </span>
+        <Badge status={f.status} />
+      </div>
+      <span className="forane-arch-chip" title={f.archdiocese_name}>
+        <Landmark size={13} aria-hidden="true" />
+        {f.archdiocese_short || f.archdiocese_name}
+      </span>
+      <h2>{f.name}</h2>
+      <p>{f.vicar_name || "Vicar not recorded"}</p>
+      <p className="muted">
+        {f.code}
+        {f.head_parish_name ? ` / ${f.head_parish_name}` : ""}
+      </p>
+      <div className="forane-card-counts">
+        <span>
+          <strong>{fmt(f.parish_count)}</strong> parishes
+        </span>
+        <span>
+          <strong>{fmt(f.open_activities)}</strong> open activities
+        </span>
+      </div>
+      <Button className="secondary" onClick={() => setSelected(f.id)}>
+        Open forane
+      </Button>
+    </article>
+  );
   return (
     <>
       <SectionHeading
         eyebrow="FORANE DIRECTORY"
         title="A bridge between communities."
-        description="Foranes coordinate parish life within the archdiocese. Manage their churches, vicars, parish assignments and shared work."
+        description="Every forane belongs to one archdiocese and gathers its neighbouring parishes. Manage their churches, vicars, parish assignments and shared work."
         action={
           isArchdiocese(session) && (
-            <Button className="primary" onClick={() => setCreate(true)}>
+            <Button className="primary" onClick={() => setCreate(true)} disabled={!archdioceses.some((a) => a.status === "active")}>
               <Plus size={17} />
               Add forane
             </Button>
@@ -5180,8 +5277,8 @@ function Foranes() {
             <em>One shared purpose.</em>
           </h2>
           <p>
-            {fmt(data?.items.length)} foranes / {fmt(data?.unassigned.length)}{" "}
-            parishes awaiting assignment
+            {several ? `${fmt(archdioceses.length)} archdioceses / ` : archdioceses[0] ? `${archdioceses[0].name} / ` : ""}
+            {fmt(data?.items.length)} foranes / {fmt(data?.unassigned.length)} parishes awaiting assignment
           </p>
         </div>
         <ChurchIllustration />
@@ -5196,54 +5293,55 @@ function Foranes() {
           </p>
         </div>
       )}
-      <Field label="Find a forane">
-        <input
-          type="search"
-          placeholder="Search forane name or code"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </Field>
-      <div className="forane-grid">
-        {data?.items
-          .filter((f: Row) =>
-            (f.name + " " + f.code).toLowerCase().includes(query.toLowerCase()),
-          )
-          .map((f: Row) => (
-            <article className="panel forane-card" key={f.id}>
-              <div className="forane-card-heading">
-                <span className="household-icon">
-                  <Church size={26} />
-                </span>
-                <Badge status={f.status} />
-              </div>
-              <h2>{f.name}</h2>
-              <p>{f.vicar_name || "Vicar not recorded"}</p>
-              <p className="muted">{f.code}</p>
-              <div className="forane-card-counts">
-                <span>
-                  <strong>{fmt(f.parish_count)}</strong> parishes
-                </span>
-                <span>
-                  <strong>{fmt(f.open_activities)}</strong> open activities
-                </span>
-              </div>
-              <Button className="secondary" onClick={() => setSelected(f.id)}>
-                Open forane
-              </Button>
-            </article>
-          ))}
+      <div className="forane-filters">
+        <Field label="Find a forane">
+          <input
+            type="search"
+            placeholder="Search forane, code, vicar or archdiocese"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </Field>
+        {several && (
+          <Field label="Archdiocese">
+            <select value={arch} onChange={(e) => setArch(e.target.value)}>
+              <option value="">All archdioceses</option>
+              {archdioceses.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
       </div>
-      {data && !data.items.length && (
+      {groups.map(({ a, foranes }) => (
+        <section className="forane-group" key={a?.id || "all"} aria-label={a ? `Foranes of ${a.name}` : "Foranes"}>
+          {several && (
+            <h2 className="forane-group-title">
+              <Landmark size={18} aria-hidden="true" />
+              {a.name}
+              <span className="muted">{fmt(foranes.length)} foranes</span>
+            </h2>
+          )}
+          <div className="forane-grid">{foranes.map(card)}</div>
+        </section>
+      ))}
+      {data && !items.length && (
         <Empty
-          title="Begin with a forane"
-          description="Create a forane, assign its parishes and provision its administrator."
+          title={data.items.length ? "No forane matches" : "Begin with a forane"}
+          description={
+            data.items.length
+              ? "Try another name, code or archdiocese."
+              : "Create a forane in an archdiocese, assign its parishes and provision its administrator."
+          }
           icon={Church}
         />
       )}
       {create && (
         <ForaneEditor
-          archdioceses={data?.archdioceses || []}
+          archdioceses={archdioceses.filter((a) => a.status === "active")}
+          defaultArchdiocese={arch || session.archdiocese?.id}
           onClose={() => setCreate(false)}
           onSaved={() => {
             setCreate(false);
@@ -5258,12 +5356,16 @@ function ForaneEditor({
   initial,
   parishes = [],
   archdioceses = [],
+  archdioceseName,
+  defaultArchdiocese,
   onClose,
   onSaved,
 }: {
   initial?: Row;
   parishes?: Row[];
   archdioceses?: Row[];
+  archdioceseName?: string;
+  defaultArchdiocese?: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -5274,7 +5376,9 @@ function ForaneEditor({
         vicar_name: "",
         contact_email: "",
         address: "",
-        archdiocese_id: archdioceses[0]?.id || "",
+        archdiocese_id:
+          (defaultArchdiocese && archdioceses.some((a) => a.id === defaultArchdiocese) ? defaultArchdiocese : "") ||
+          (archdioceses.length === 1 ? archdioceses[0].id : ""),
         head_parish_id: "",
         status: "active",
       },
@@ -5313,13 +5417,14 @@ function ForaneEditor({
       >
         <div className="modal-body">
           <ErrorBox error={error} />
-          {!initial && archdioceses.length > 0 && (
+          {!initial && archdioceses.length > 1 && (
             <Field label="Archdiocese">
               <select
                 required
                 value={v.archdiocese_id}
                 onChange={(e) => setV({ ...v, archdiocese_id: e.target.value })}
               >
+                <option value="">Choose the archdiocese</option>
                 {archdioceses.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -5327,6 +5432,16 @@ function ForaneEditor({
                 ))}
               </select>
             </Field>
+          )}
+          {(initial || archdioceses.length === 1) && (
+            <div className="readonly-field">
+              <span>Archdiocese</span>
+              <strong>
+                <Landmark size={15} aria-hidden="true" />
+                {archdioceseName || archdioceses.find((a) => a.id === (initial?.archdiocese_id || v.archdiocese_id))?.name || archdioceses[0]?.name}
+              </strong>
+              {initial && <small>A forane stays in the archdiocese it was created in.</small>}
+            </div>
           )}
           {[
             ["name", "Forane name"],
@@ -5418,6 +5533,7 @@ function ForaneDashboard({ id, onBack }: { id?: string; onBack?: () => void }) {
           All foranes
         </Button>
       )}
+      <HierarchyTrail items={[data.archdiocese?.name, f.name, `${fmt(data.parishes?.length)} parishes`]} />
       <SectionHeading
         eyebrow="FORANE WORKSPACE"
         title={f.name}
@@ -5642,6 +5758,7 @@ function ForaneDashboard({ id, onBack }: { id?: string; onBack?: () => void }) {
         <ForaneEditor
           initial={f}
           parishes={data.parishes}
+          archdioceseName={data.archdiocese?.name}
           onClose={() => setEdit(false)}
           onSaved={() => {
             setEdit(false);

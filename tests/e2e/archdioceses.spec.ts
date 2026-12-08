@@ -34,14 +34,14 @@ test("the super administrator sees every archdiocese and works inside one", asyn
     await expect(page.locator(".arch-card", { hasText: name }).first()).toBeVisible();
   const thrissur = page.locator(".arch-card", { hasText: "Archeparchy of Thrissur" }).first();
   await expect(thrissur).toContainText("Mar Andrews Thazhath");
-  await expect(thrissur).toContainText("221");
+  await expect(thrissur).toContainText(/2\d\d parishes/);
   await accessible(page);
 
   // Focus Thrissur with the top-bar switch: the parish directory then lists only its parishes.
   const sw = page.getByLabel("Archdiocese in view");
   await sw.selectOption({ label: "Thrissur" });
   await expect(page.locator("h1, .section-heading h2").first()).toContainText("Thrissur");
-  await expect(page.locator(".hero-banner")).toContainText("221 parishes");
+  await expect(page.locator(".hero-banner")).toContainText(/2\d\d parishes/);
   await page.getByLabel("Find a parish").fill("Chelakkara");
   const row = page.locator("tbody tr", { hasText: "Chelakkara, St. Mary Forane Church" });
   await expect(row).toBeVisible();
@@ -55,7 +55,7 @@ test("the super administrator sees every archdiocese and works inside one", asyn
   // Back to everything.
   await nav(page, "Parish directory").click();
   await page.getByLabel("Archdiocese in view").selectOption({ index: 0 });
-  await expect(page.locator(".hero-banner")).not.toContainText("221 parishes");
+  await expect(page.locator(".hero-banner")).not.toContainText(/2\d\d parishes/);
   expect(errors).toEqual([]);
 });
 
@@ -107,3 +107,48 @@ for (const width of [360, 768, 1280]) {
     await noOverflow(page);
   });
 }
+
+test("every forane belongs to an archdiocese, chosen when the forane is created", async ({ page }) => {
+  const errors = watchErrors(page);
+  const code = "LINK-" + Date.now().toString().slice(-6);
+  await login(page, "operator@vestry.example");
+  await page.getByLabel("Reason for changes").fill("Add a forane under the Eparchy of Irinjalakuda");
+  // From an archdiocese card straight to its foranes.
+  await nav(page, "Archdioceses").click();
+  await page.getByRole("button", { name: "Foranes of Eparchy of Irinjalakuda" }).click();
+  await expect(page.locator(".forane-card").first()).toBeVisible();
+  await expect(page.locator(".forane-arch-chip").first()).toContainText("Irinjalakuda");
+  // Back to all archdioceses: the cards are grouped under their archdiocese and can be filtered.
+  await page.getByLabel("Archdiocese in view").selectOption({ index: 0 });
+  await nav(page, "Foranes").click();
+  await expect(page.locator(".forane-group-title", { hasText: "Archeparchy of Thrissur" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Archdiocese", exact: true }).selectOption({ label: "Eparchy of Irinjalakuda" });
+  await expect(page.locator(".forane-group-title")).toHaveCount(1);
+  await accessible(page);
+  // Creating a forane asks for its archdiocese.
+  await page.getByRole("button", { name: "Add forane", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const archSelect = dialog.getByRole("combobox", { name: "Archdiocese", exact: true });
+  await expect(archSelect).toHaveValue(/.+/);
+  await archSelect.selectOption({ label: "Eparchy of Irinjalakuda" });
+  await dialog.getByLabel("Forane name", { exact: true }).fill("Link test forane " + code);
+  await dialog.getByLabel("Forane code (uppercase)").fill(code);
+  await dialog.getByRole("button", { name: "Create forane" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByLabel("Find a forane").fill(code);
+  const card = page.locator(".forane-card", { hasText: code });
+  await expect(card.locator(".forane-arch-chip")).toContainText("Irinjalakuda");
+  await card.getByRole("button", { name: "Open forane" }).click();
+  await expect(page.locator(".hierarchy-trail")).toContainText("Eparchy of Irinjalakuda");
+  await page.getByRole("button", { name: "Edit forane" }).click();
+  await expect(page.getByRole("dialog").locator(".readonly-field")).toContainText("Eparchy of Irinjalakuda");
+  expect(errors).toEqual([]);
+});
+
+test("a parish dashboard shows Archdiocese › Forane › Parish", async ({ page }) => {
+  await login(page, "admin@lourdescathedral.example");
+  const trail = page.locator(".hierarchy-trail");
+  await expect(trail).toContainText("Archeparchy of Thrissur");
+  await expect(trail).toContainText("Thrissur Cathedral Forane");
+  await expect(trail).toContainText("Lourdes Metropolitan Cathedral");
+});

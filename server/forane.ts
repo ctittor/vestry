@@ -176,10 +176,14 @@ router.get("/foranes", async (req, res) => {
   res.json(
     await officeScoped(req.user, async (db) => ({
       items: (
-        await db.query(`SELECT f.*,
+        // Every forane belongs to one archdiocese (Archdiocese → Forane → Parish); its name travels with it.
+        await db.query(`SELECT f.*,a.name AS archdiocese_name,coalesce(nullif(a.short_name,''),a.name) AS archdiocese_short,a.code AS archdiocese_code,
     (SELECT count(*)::int FROM tenants t WHERE t.forane_id=f.id) AS parish_count,
-    (SELECT count(*)::int FROM forane_activities a WHERE a.forane_id=f.id AND a.status IN ('planned','in_progress')) AS open_activities
-    FROM foranes f ORDER BY f.name,f.id`)
+    (SELECT count(*)::int FROM forane_activities a WHERE a.forane_id=f.id AND a.status IN ('planned','in_progress')) AS open_activities,
+    (SELECT name FROM tenants t WHERE t.id=f.head_parish_id) AS head_parish_name
+    FROM foranes f JOIN archdioceses a ON a.id=f.archdiocese_id
+    WHERE ($1::uuid IS NULL OR f.archdiocese_id=$1)
+    ORDER BY a.name,f.name,f.id`, [req.user.archdiocese_id || null])
       ).rows,
       unassigned: (
         await db.query(
@@ -187,14 +191,14 @@ router.get("/foranes", async (req, res) => {
           [req.user.archdiocese_id || null, req.user.role],
         )
       ).rows,
-      archdioceses:
-        superRole(req.user.role) && !req.user.archdiocese_id
-          ? (
-              await db.query(
-                "SELECT id,name FROM archdioceses ORDER BY created_at",
-              )
-            ).rows
-          : [],
+      // The archdioceses this office can place a forane in: all live ones for the super administrator
+      // (only the one in view when the archdiocese switch is used); otherwise the office's own archdiocese.
+      archdioceses: (
+        await db.query(
+          "SELECT id,name,coalesce(nullif(short_name,''),name) AS short_name,code,status FROM archdioceses WHERE status<>'archived' AND ($1::uuid IS NULL OR id=$1) ORDER BY name",
+          [req.user.archdiocese_id || null],
+        )
+      ).rows,
     })),
   );
 });
@@ -212,16 +216,19 @@ router.post("/foranes", async (req, res) => {
     .parse(req.body);
   res.status(201).json(
     await officeScoped(req.user, async (db) => {
-      const archId =
-        req.user.archdiocese_id ||
-        v.archdiocese_id ||
-        (await db.query("SELECT default_archdiocese() AS id")).rows[0].id;
       if (
         req.user.archdiocese_id &&
         v.archdiocese_id &&
         v.archdiocese_id !== req.user.archdiocese_id
       )
         fail(403, "You may only create foranes in your archdiocese.");
+      const archId = req.user.archdiocese_id || v.archdiocese_id;
+      if (!archId) fail(400, "Choose the archdiocese this forane belongs to.");
+      const arch = (await db.query("SELECT id,status FROM archdioceses WHERE id=$1", [archId])).rows[0];
+      if (!arch) fail(404, "Archdiocese not found.");
+      if (arch.status !== "active") fail(409, "Foranes can be added only to an active archdiocese.");
+      if ((await db.query("SELECT 1 FROM foranes WHERE archdiocese_id=$1 AND code=$2", [archId, v.code])).rowCount)
+        fail(409, "This archdiocese already has a forane with that code.");
       const row = (
         await db.query(
           "INSERT INTO foranes(archdiocese_id,name,code,vicar_name,contact_email,address) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
@@ -422,6 +429,9 @@ router.get("/foranes/:id/dashboard", async (req, res) => {
   office(req);
   const result = await officeScoped(req.user, async (db) => {
     const f = await forane(db, uuid.parse(req.params.id));
+    const archdiocese = (
+      await db.query("SELECT id,name,coalesce(nullif(short_name,''),name) AS short_name,code,kind FROM archdioceses WHERE id=$1", [f.archdiocese_id])
+    ).rows[0];
     const parishes = (
       await db.query(
         "SELECT id,name,code,status,forane_id FROM tenants WHERE forane_id=$1 ORDER BY name",
@@ -465,6 +475,7 @@ router.get("/foranes/:id/dashboard", async (req, res) => {
     ).rows;
     return {
       forane: f,
+      archdiocese,
       parishes,
       counts: { ...counts, ...responses },
       upcoming,

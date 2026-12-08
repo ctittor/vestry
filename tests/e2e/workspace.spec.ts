@@ -365,6 +365,12 @@ test("super admin provisions a parish and its login stays isolated on desktop an
     .getByLabel("Reason for changes")
     .fill("Provision parish for browser acceptance testing");
   await page.getByRole("button", { name: "Add parish", exact: true }).click();
+  const archChoice = page.getByRole("combobox", {
+    name: "Archdiocese",
+    exact: true,
+  });
+  if (await archChoice.count())
+    await archChoice.selectOption({ label: "Archeparchy of Thrissur" });
   await page
     .getByRole("combobox", { name: "Assigned forane", exact: true })
     .selectOption({ label: "Thrissur Cathedral Forane" });

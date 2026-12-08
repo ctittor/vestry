@@ -534,7 +534,11 @@ test("real database isolation, approval, history, archive access, OCR and reset 
   );
   const operator = await login(`operator-${suffix}@test.example`, password);
   assert.equal((await request("/persons", operator)).status, 403);
+  const { rows: [{ id: onboardArch }] } = await pool.query(
+    "SELECT default_archdiocese() AS id",
+  );
   const forane = await request("/foranes", operator, {
+    archdiocese_id: onboardArch,
     name: "Onboarding forane",
     code: "IT-" + suffix.toUpperCase(),
   });

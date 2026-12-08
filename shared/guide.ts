@@ -417,7 +417,7 @@ export const guides: Guide[] = [
       { title: "Open the parish directory", detail: "See every parish in your jurisdiction with members, households, units and staff." },
       { title: "Open a parish", detail: "Open a parish to view its records. Changes made from the central office need a reason, which is recorded." },
       { title: "See each parish's team", detail: "Choose Team beside a parish, or open it in the Church directory, to see its trustees, office staff, council and committees." },
-      { title: "Work with foranes", detail: "Foranes groups parishes; forane administrators see their own forane dashboard." },
+      { title: "Work with foranes", detail: "Every forane belongs to one archdiocese and groups its parishes. When adding a forane, choose its archdiocese; when adding a parish, choose the archdiocese and then the forane. Forane administrators see their own forane dashboard." },
       { title: "Coordinate activities", detail: "Forane activities sends a task to several parishes and tracks each parish's response." },
       { title: "Download statistics", detail: "Reports → Parish statistics and Catechism across parishes give the whole picture in Excel or PDF." },
     ],

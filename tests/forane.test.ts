@@ -84,9 +84,15 @@ test("forane hierarchy, scoped oversight, activity reports, privacy, reviews and
     assert.equal(r.status, 201, JSON.stringify(r.body));
     return r.body;
   };
+  // Archdiocese → Forane: the super administrator must say which archdiocese a new forane belongs to.
+  const orphan = await request("/foranes", root, { name: "Orphan forane", code: "ORPH-" + suffix.toUpperCase() });
+  assert.equal(orphan.status, 400, JSON.stringify(orphan.body));
+  assert.match(orphan.body.error || JSON.stringify(orphan.body), /archdiocese/i);
+  const duplicate = async (code: string) => (await request("/foranes", root, { name: "Twin " + code, code, archdiocese_id: arch })).status;
   const a = await createForane("FA"),
     b = await createForane("FB"),
     outside = await createForane("FC", otherArch);
+  assert.equal(await duplicate(a.code), 409, "forane codes are unique within an archdiocese");
   assert.equal(
     (
       await request("/foranes", diocese, {
@@ -128,6 +134,9 @@ test("forane hierarchy, scoped oversight, activity reports, privacy, reviews and
   const office = await login(`${a.id}@forane.test`),
     otherOffice = await login(`${b.id}@forane.test`);
   const directory = await request("/foranes", office);
+  // Every forane in the directory names its archdiocese, and the office sees the archdioceses it may use.
+  assert.ok(directory.body.items.every((f: any) => f.archdiocese_id && f.archdiocese_name));
+  assert.ok(directory.body.archdioceses.length >= 1);
   assert.deepEqual(
     directory.body.items.map((f: any) => f.id),
     [a.id],

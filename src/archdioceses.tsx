@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Archive, Building2, Church, Eye, Globe, Landmark, Mail, MapPin, Pause, Pencil, Phone, Play, Plus, Trash2, Users } from "lucide-react";
+import { Archive, Building2, Church, Eye, Globe, Landmark, Layers, Mail, MapPin, Pause, Pencil, Phone, Play, Plus, Trash2, Users } from "lucide-react";
 import { api, getArchdioceseFocus, setArchdioceseFocus, setParish, type Row } from "./api";
 import { Button, Empty, ErrorBox, Field, Loading, Modal, SectionHeading, fmt, useApp, useData } from "./ui";
 
@@ -59,11 +59,11 @@ export function Archdioceses() {
   const [confirm, setConfirm] = useState("");
   const [err, setErr] = useState("");
   const manage = Boolean(data?.can_manage);
-  const open = (a: Row) => {
+  const open = (a: Row, page = "Platform") => {
     setArchdioceseFocus(a.id);
     setParish("");
     refresh();
-    navigate("Platform");
+    navigate(page);
   };
   const status = async (a: Row, next: string) => {
     setErr("");
@@ -195,9 +195,14 @@ export function Archdioceses() {
               {!a.administrators && a.status === "active" && manage && <p className="notice">No archdiocese administrator yet. Add one under Parish directory → Archdiocese access.</p>}
               <footer>
                 {a.status !== "archived" && (
-                  <Button className="primary small" onClick={() => open(a)}>
-                    <Eye size={14} /> Open
-                  </Button>
+                  <>
+                    <Button className="primary small" onClick={() => open(a)}>
+                      <Eye size={14} /> Open
+                    </Button>
+                    <Button className="secondary small" aria-label={"Foranes of " + a.name} onClick={() => open(a, "Foranes")}>
+                      <Layers size={14} /> Foranes
+                    </Button>
+                  </>
                 )}
                 {manage && (
                   <>
