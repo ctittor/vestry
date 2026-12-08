@@ -1750,7 +1750,8 @@ export function CentralBookings({ compact = false, foraneId = "" }: { compact?: 
 // ======================================================================= super administrator: printers
 const centralSend = (path: string, body: unknown, method = "POST") => write(path, body, method, "Receipt printer settings by the super administrator");
 export function PrinterSettings() {
-  const { notify } = useApp();
+  const { notify, session } = useApp();
+  const ro = Boolean(session.read_only);
   const { data, error, reload } = useData("/printers");
   const [editing, setEditing] = useState<Row | null>(null);
   const [q, setQ] = useState("");
@@ -1779,7 +1780,7 @@ export function PrinterSettings() {
     }
   };
   const Picker = ({ scope, id, label, inherit }: { scope: string; id: string; label: string; inherit: string }) => (
-    <select aria-label={label} value={assigned(scope, id)} onChange={(e) => assign(scope, id, e.target.value)}>
+    <select aria-label={label} disabled={ro} value={assigned(scope, id)} onChange={(e) => assign(scope, id, e.target.value)}>
       <option value="">{inherit}</option>
       {profiles.map((p) => (
         <option key={p.id} value={p.id}>
@@ -1795,9 +1796,11 @@ export function PrinterSettings() {
         title="The right receipt for every counter."
         description="Keep the receipt printers used in the archdiocese and choose the default for each archdiocese, forane, parish and sub-parish. The most specific choice applies."
         action={
-          <Button className="primary" onClick={() => setEditing({ paper: "thermal_80", copies: 1, auto_print: true, show_logo: true, is_default: false })}>
-            <Plus size={17} /> Add printer
-          </Button>
+          !ro && (
+            <Button className="primary" onClick={() => setEditing({ paper: "thermal_80", copies: 1, auto_print: true, show_logo: true, is_default: false })}>
+              <Plus size={17} /> Add printer
+            </Button>
+          )
         }
       />
       <ErrorBox error={err} />
@@ -1828,10 +1831,12 @@ export function PrinterSettings() {
                 <a className="button secondary small" href={`/api/v1/printers/${p.id}/sample?kind=slip`} target="_blank" rel="noopener">
                   Booking slip
                 </a>
-                <Button className="secondary small" onClick={() => setEditing(p)}>
-                  <Pencil size={14} /> Edit
-                </Button>
-                {!p.is_default && (
+                {!ro && (
+                  <Button className="secondary small" onClick={() => setEditing(p)}>
+                    <Pencil size={14} /> Edit
+                  </Button>
+                )}
+                {!p.is_default && !ro && (
                   <Button
                     className={"small " + (confirm === p.id ? "danger" : "secondary")}
                     onClick={async () => {

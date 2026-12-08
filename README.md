@@ -10,6 +10,10 @@ A Roman Catholic archdiocese and parish records workspace. Hierarchy: archdioces
 
 See the [archdiocese and parish onboarding guide](docs/ARCHDIOCESE_GUIDE.md) for central roles, adding churches, parish logins, contact alerts and deployment.
 
+**Many archdioceses.** The super administrator adds and controls any number of archdioceses (any rite), switches between them from the top bar, and can create a view-only **Overseer** who sees everything and changes nothing. See [archdioceses and the Overseer](docs/ARCHDIOCESES_AND_OVERSEER.md). Local Overseer account: `overseer@vestry.example`.
+
+**Real church directory.** The Archeparchy of Thrissur, the Eparchy of Irinjalakuda and the Major Archeparchy of Ernakulam–Angamaly (foranes, 718 parishes, clergy, Mass timings, feasts) load with `npm run db:seed:directory` (also part of `npm run db:seed`). Placeholders for details the sources do not publish are marked **[Dummy]**; the demo parishes are labelled *Demo – dummy data*. See [real data sources](docs/REAL_DATA_SOURCES.md). Apply migrations through 024.
+
 The [forane guide and research](docs/FORANE_GUIDE.md) covers Syro-Malabar responsibilities, forane logins, parish assignments, visitations, meetings, catechesis, private office records and report review. Apply migrations through 015. Local forane accounts: `forane@vestry.example` and `forane.stjoseph@vestry.example`, using the same private `SEED_PASSWORD`.
 
 ## Local development

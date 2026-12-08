@@ -7,10 +7,10 @@ export type OfficeActor = {
   forane_id?: string | null;
 };
 export const archdioceseRole = (role: string) =>
-  ["platform_admin", "archdiocese_admin", "archdiocese_staff"].includes(role);
+  ["platform_admin", "overseer", "archdiocese_admin", "archdiocese_staff"].includes(role);
 /** Database office role: archdiocese staff share the archdiocese office's data scope; the application
  *  enforces their narrower permissions (no deletions, approvals or account management by default). */
-export const dbOfficeRole = (role: string) => (role === "archdiocese_staff" ? "archdiocese_admin" : role);
+export const dbOfficeRole = (role: string) => (role === "archdiocese_staff" ? "archdiocese_admin" : role === "overseer" ? "platform_admin" : role);
 export async function officeScoped<T>(
   user: OfficeActor,
   run: (db: DB) => Promise<T>,

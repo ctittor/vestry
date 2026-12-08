@@ -327,7 +327,7 @@ test("central directory and account navigation", async ({ page }) => {
     .fill(process.env.SEED_PASSWORD!);
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
   await expect(
-    page.getByRole("heading", { name: "One archdiocese. Every community." }),
+    page.getByRole("heading", { name: "Every archdiocese. Every community." }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Members", exact: true }),
@@ -342,7 +342,7 @@ test("central directory and account navigation", async ({ page }) => {
     .getByRole("button", { name: "Parish directory", exact: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "One archdiocese. Every community." }),
+    page.getByRole("heading", { name: "Every archdiocese. Every community." }),
   ).toBeVisible();
 });
 
@@ -359,7 +359,7 @@ test("super admin provisions a parish and its login stays isolated on desktop an
     .fill(process.env.SEED_PASSWORD!);
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
   await expect(
-    page.getByRole("heading", { name: "One archdiocese. Every community." }),
+    page.getByRole("heading", { name: "Every archdiocese. Every community." }),
   ).toBeVisible();
   await page
     .getByLabel("Reason for changes")
@@ -367,7 +367,7 @@ test("super admin provisions a parish and its login stays isolated on desktop an
   await page.getByRole("button", { name: "Add parish", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Assigned forane", exact: true })
-    .selectOption({ label: "St. Mary Forane (demonstration)" });
+    .selectOption({ label: "St. Mary Forane (Demo – dummy data)" });
   await page
     .getByLabel("Parish / church name")
     .fill("Browser parish " + suffix);

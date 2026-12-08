@@ -4,7 +4,7 @@ import { hash } from "@node-rs/argon2";
 import { randomInt } from "node:crypto";
 import { pool, audit, type DB } from "./db.js";
 import { officeScoped } from "./hierarchy.js";
-import { roles } from "./security.js";
+import { roles, superRole } from "./security.js";
 import { accessModules, valueLists, configurableRoles, mergedValueLists } from "../shared/access.js";
 
 /*
@@ -23,9 +23,10 @@ function fail(status: number, message: string): never {
 const allPermissions = [...new Set(Object.values(roles).flat())].sort();
 /** Resolves which archdiocese a central administrator is acting for. */
 function office(req: Request, requested?: unknown) {
-  if (req.user.role === "platform_admin") {
-    if (!requested) fail(400, "Choose an archdiocese.");
-    return uuid.parse(requested);
+  if (superRole(req.user.role)) {
+    const id = requested || req.user.archdiocese_id;
+    if (!id) fail(400, "Choose an archdiocese.");
+    return uuid.parse(id);
   }
   if (req.user.role === "archdiocese_admin" && req.user.archdiocese_id) {
     if (requested && requested !== req.user.archdiocese_id) fail(403, "You can manage only your own archdiocese.");
@@ -34,7 +35,7 @@ function office(req: Request, requested?: unknown) {
   fail(403, "Only the archdiocese or super administrator can use access control.");
 }
 function centralOnly(req: Request) {
-  if (!(req.user.role === "platform_admin" || (req.user.role === "archdiocese_admin" && req.user.archdiocese_id)))
+  if (!(superRole(req.user.role) || (req.user.role === "archdiocese_admin" && req.user.archdiocese_id)))
     fail(403, "Only the archdiocese or super administrator can manage accounts.");
 }
 async function securityLog(db: DB, req: Request, action: string, detail: object = {}) {
@@ -46,12 +47,12 @@ async function securityLog(db: DB, req: Request, action: string, detail: object 
 }
 
 router.get("/access/archdioceses", async (req, res) => {
-  if (!["platform_admin", "archdiocese_admin"].includes(req.user.role)) fail(403, "Not permitted.");
+  if (!superRole(req.user.role) && req.user.role !== "archdiocese_admin") fail(403, "Not permitted.");
   res.json({
     items: (
       await pool.query(
         "SELECT id,name FROM archdioceses WHERE $1::uuid IS NULL OR id=$1 ORDER BY name",
-        [req.user.role === "platform_admin" ? null : req.user.archdiocese_id],
+        [superRole(req.user.role) ? null : req.user.archdiocese_id],
       )
     ).rows,
   });
@@ -215,7 +216,7 @@ router.post("/access/forms/publish", async (req, res) => {
 
 // ---- Accounts and passwords ----
 function accountScope(req: Request) {
-  return req.user.role === "platform_admin"
+  return superRole(req.user.role) && !req.user.archdiocese_id
     ? { sql: "true", params: [] as unknown[] }
     : {
         sql: "(u.tenant_id IN (SELECT id FROM tenants WHERE archdiocese_id=$1) OR (u.role IN ('archdiocese_admin','archdiocese_staff','forane_admin') AND u.archdiocese_id=$1))",

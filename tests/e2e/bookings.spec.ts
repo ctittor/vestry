@@ -66,7 +66,21 @@ test("the parish office books a Mass, receives payment and prints the receipt", 
   await expect(page.locator("#vestry-print-frame")).toHaveCount(1);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
 
-  // A booking awaiting payment is marked paid later.
+  // A booking awaiting payment is marked paid later. Record one first, so the step never depends on earlier runs.
+  const dueStatus = await page.evaluate(async () => {
+    const me = await (await fetch("/api/v1/auth/me")).json();
+    const setup = await (await fetch("/api/v1/bookings/setup")).json();
+    const type = setup.types.find((t: any) => t.code === "offering");
+    const r = await fetch("/api/v1/bookings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": me.csrf },
+      body: JSON.stringify({ type_id: type.id, devotee_name: "Browser due offering", amount: 100, details: {} }),
+    });
+    return r.status;
+  });
+  expect([200, 201]).toContain(dueStatus);
+  await page.reload();
+  await expect(page.locator(".bk-stats .stat-card").first()).toBeVisible();
   await page.getByRole("tab", { name: "All bookings" }).click();
   await page.getByRole("tab", { name: "Payment due" }).click();
   await expect(page.locator(".bk-table tbody tr").first()).toBeVisible();

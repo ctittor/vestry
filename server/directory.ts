@@ -3,7 +3,7 @@ import { z } from "zod";
 import multer from "multer";
 import sharp from "sharp";
 import { officeScoped } from "./hierarchy.js";
-import { allowed } from "./security.js";
+import { allowed, superRole } from "./security.js";
 import { type DB, audit } from "./db.js";
 const router = Router(),
   uuid = z.string().uuid();
@@ -29,7 +29,7 @@ function mayManage(
 ) {
   const role = req.user.role;
   return (
-    role === "platform_admin" ||
+    (superRole(role) && (!req.user.archdiocese_id || (kind === "archdiocese" ? id === req.user.archdiocese_id : row.archdiocese_id === req.user.archdiocese_id))) ||
     ((role === "archdiocese_admin" || role === "archdiocese_staff") &&
       (kind === "archdiocese"
         ? id === req.user.archdiocese_id
@@ -114,7 +114,12 @@ router.get("/directory/churches", async (req, res) =>
           items.push({ ...row, kind, editable });
         }
       }
-      return { items };
+      // A super administrator or Overseer working inside one archdiocese (top-bar switch) sees only that one.
+      const focus = superRole(req.user.role) ? req.user.archdiocese_id : null;
+      if (!focus) return { items };
+      const inFocus = (c: Record<string, any>) => (c.kind === "archdiocese" ? c.id === focus : c.archdiocese_id === focus);
+      const kept = new Set(items.filter(inFocus).map((c) => c.id));
+      return { items: items.filter((c) => (c.kind === "building" ? kept.has(c.parent_id) : kept.has(c.id))) };
     }),
   ),
 );

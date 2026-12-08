@@ -638,7 +638,7 @@ export function TemplateGallery() {
   const { session } = useApp();
   const { data: archdioceses } = useData(session.user.role === "platform_admin" ? "/access/archdioceses" : null);
   const [aid, setAid] = useState("");
-  const archdioceseId = session.user.role === "platform_admin" ? aid || archdioceses?.items?.[0]?.id || "" : "";
+  const archdioceseId = session.user.role === "platform_admin" ? aid || session.archdiocese?.id || archdioceses?.items?.[0]?.id || "" : "";
   const { data: cat, error, loading, reload } = useData(
     session.user.role === "platform_admin" && !archdioceseId ? null : "/certificates/catalog" + (archdioceseId ? "?archdiocese_id=" + archdioceseId : ""),
   );

@@ -77,7 +77,7 @@ test("church building image upload works and the account menu is keyboard access
   await expect(page.locator("main .loading")).toHaveCount(0);
   const card = page.locator(".church-directory-card").filter({
     has: page.getByRole("heading", {
-      name: "St. Mary’s Parish",
+      name: "St. Mary’s Parish (Demo – dummy data)",
       exact: true,
     }),
   });
@@ -196,12 +196,12 @@ test("central directory opens complete parish lists and switches between permitt
   await page.getByRole("button", { name: "Sign in to workspace" }).click();
   await expect(page.locator(".account")).toBeVisible();
   await module(page, "Church directory");
-  await page.getByLabel("Search church directory").fill("St. Mary");
+  await page.getByLabel("Search church directory").fill("St. Mary’s Parish (Demo");
   const card = page
     .locator(".church-directory-card")
     .filter({
       has: page.getByRole("heading", {
-        name: "St. Mary’s Parish",
+        name: "St. Mary’s Parish (Demo – dummy data)",
         exact: true,
       }),
     });
@@ -212,15 +212,15 @@ test("central directory opens complete parish lists and switches between permitt
   await expect(page.locator("main .loading")).toHaveCount(0);
   await page
     .getByLabel("Member directory forane", { exact: true })
-    .selectOption({ label: "St. Joseph Forane (demonstration)" });
+    .selectOption({ label: "St. Joseph Forane (Demo – dummy data)" });
   await expect(
     page.getByLabel("Member directory parish", { exact: true }),
   ).toHaveValue("");
   await page
     .getByLabel("Member directory parish", { exact: true })
-    .selectOption({ label: "St. Joseph’s Parish" });
+    .selectOption({ label: "St. Joseph’s Parish (Demo – dummy data)" });
   await expect(page.locator(".directory-scope strong")).toHaveText(
-    "St. Joseph’s Parish",
+    "St. Joseph’s Parish (Demo – dummy data)",
   );
   await expect(page.locator("main .loading")).toHaveCount(0);
   await expect(page.locator("main .error-box")).toHaveCount(0);

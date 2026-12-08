@@ -182,8 +182,15 @@ export const staffRestricted = ["users.manage", "members.merge", "members.export
 roles.archdiocese_staff = [...roles.admin.filter((p) => !staffRestricted.includes(p)), ...registry];
 /** Permissions the super administrator may grant or remove for an archdiocese staff account. */
 export const staffAdjustable = [...new Set([...roles.admin, ...registry, "content.delete"])].sort();
+// Overseer (migration 023): sits between the super administrator and the archdioceses. Sees every
+// archdiocese, forane, parish, sub-parish, unit and record, and can change nothing. Writes are refused by
+// the API for this role; its permission set holds only viewing rights.
+roles.overseer = roles.platform_admin.filter((p) => /\.(view|download_original)$/.test(p));
 export const centralRole = (role: string) =>
-  ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(role);
+  ["platform_admin", "overseer", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(role);
+/** Platform-wide roles that see every archdiocese (the Overseer only reads). */
+export const superRole = (role: string) => role === "platform_admin" || role === "overseer";
+export const readOnlyRole = (role: string) => role === "overseer";
 /** Roles that act for a whole archdiocese (the staff role shares the administrator's data scope). */
 export const archdioceseOffice = (role: string) => ["archdiocese_admin", "archdiocese_staff"].includes(role);
 export function allowed(

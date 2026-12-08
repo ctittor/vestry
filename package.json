@@ -9,6 +9,7 @@
     "start": "tsx server/index.ts",
     "db:migrate": "tsx server/migrate.ts",
     "db:seed": "tsx server/seed.ts",
+    "db:seed:directory": "tsx server/seed-directory.ts",
     "worker": "tsx server/worker.ts",
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "node tools/test-browser.mjs",

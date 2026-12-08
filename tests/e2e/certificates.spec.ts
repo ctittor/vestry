@@ -39,6 +39,7 @@ test("archdiocese sees ten designs per certificate and the access control centre
     await page.getByRole("tab", { name: tab }).click();
     await expect(page.locator(".loading")).toHaveCount(0);
   }
+  await page.getByLabel("Search accounts").fill("stmary.example");
   await expect(page.getByText("priest@stmary.example")).toBeVisible();
   expect(errors).toEqual([]);
 });

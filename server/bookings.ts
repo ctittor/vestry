@@ -736,6 +736,8 @@ router.get("/central/bookings", async (req, res) => {
 
 // ---------------------------------------------------------------- receipt printers (super administrator)
 function superAdmin(req: Request) {
+  // The Overseer may look at printer settings; only the super administrator changes them.
+  if (req.method === "GET" && req.user.role === "overseer" && !req.user.tenant_id) return;
   if (req.user.role !== "platform_admin" || req.user.tenant_id || !allowed(req.user, "printers.manage"))
     fail(403, "Only the super administrator chooses receipt printers.");
 }

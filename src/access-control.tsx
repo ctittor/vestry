@@ -16,6 +16,7 @@ const roleNames: Record<string, string> = {
   archdiocese_admin: "Archdiocese administrator",
   forane_admin: "Forane administrator",
   platform_admin: "Super administrator",
+  overseer: "Overseer (view only)",
 };
 const permissionGroups: [string, string][] = [
   ["members", "Members"],
@@ -40,7 +41,7 @@ export function AccessControl() {
   const [tab, setTab] = useState("modules");
   const { data: archdioceses } = useData(session.user.role === "platform_admin" ? "/access/archdioceses" : null);
   const [aid, setAid] = useState("");
-  const archdioceseId = session.user.role === "platform_admin" ? aid || archdioceses?.items?.[0]?.id || "" : session.user.archdiocese_id;
+  const archdioceseId = session.user.role === "platform_admin" ? aid || session.archdiocese?.id || archdioceses?.items?.[0]?.id || "" : session.user.archdiocese_id;
   const { data, error, loading, reload } = useData(archdioceseId ? "/access/policy?archdiocese_id=" + archdioceseId : null);
   return (
     <>
@@ -502,6 +503,7 @@ function Accounts() {
           <Search size={17} />
           <input aria-label="Search accounts" placeholder="Name, email or parish" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {data?.items?.length >= 300 && <small className="muted">Showing the first 300 accounts – search to narrow the list.</small>}
         <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
           <option value="">All roles</option>
           {Object.entries(roleNames).map(([k, v]) => (

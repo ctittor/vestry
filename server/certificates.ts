@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { pool, scoped, audit, type DB } from "./db.js";
-import { allowed, token } from "./security.js";
+import { allowed, token, superRole } from "./security.js";
 import { officeScoped } from "./hierarchy.js";
 import {
   certificateModules,
@@ -29,9 +29,10 @@ function fail(status: number, message: string): never {
 }
 const canDesign = (req: Request) => ["platform_admin", "archdiocese_admin"].includes(req.user.role);
 function designerArchdiocese(req: Request, requested?: unknown) {
-  if (req.user.role === "platform_admin") {
-    if (!requested) fail(400, "Choose an archdiocese.");
-    return uuid.parse(requested);
+  if (superRole(req.user.role)) {
+    const id = requested || req.user.archdiocese_id;
+    if (!id) fail(400, "Choose an archdiocese.");
+    return uuid.parse(id);
   }
   if (req.user.role === "archdiocese_admin" && req.user.archdiocese_id) return req.user.archdiocese_id;
   fail(403, "Only the archdiocese or super administrator chooses certificate templates.");
@@ -49,7 +50,7 @@ async function selections(req: Request, aid: string | null) {
 }
 
 router.get("/certificates/catalog", async (req, res) => {
-  const aid = req.user.role === "platform_admin" && req.query.archdiocese_id ? uuid.parse(req.query.archdiocese_id) : await archdioceseOf(req);
+  const aid = superRole(req.user.role) && req.query.archdiocese_id ? uuid.parse(req.query.archdiocese_id) : await archdioceseOf(req);
   res.json({
     modules: certificateModules,
     designs: certificateDesigns,

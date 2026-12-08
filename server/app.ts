@@ -29,6 +29,7 @@ import reportsRouter from "./reports.js";
 import clergyRegistryRouter from "./clergy-registry.js";
 import parishTeamRouter from "./parish-team.js";
 import bookingsRouter from "./bookings.js";
+import archdiocesesRouter from "./archdioceses.js";
 import certificateRouter from "./certificates.js";
 import { drawCertificate } from "./certificate-pdf.js";
 import { moduleForPath, moduleEnabled, mergedValueLists, accessModules, type Policy } from "../shared/access.js";
@@ -51,6 +52,8 @@ import {
   transitionAllowed,
   fileType,
   centralRole,
+  superRole,
+  readOnlyRole,
 } from "./security.js";
 import { putOriginal, getOriginal, scan } from "./storage.js";
 import {
@@ -452,6 +455,32 @@ api.use(async (req, res, next) => {
         "Set up your authenticator in My account before accessing records.",
       ),
     );
+  // Super administrator and Overseer: optional focus on one archdiocese (top-bar switch). Every central
+  // query that already scopes by the user's archdiocese then shows only that archdiocese.
+  const focus = req.get("X-Archdiocese-Id");
+  if (superRole(s.role) && focus && focus !== "all") {
+    const valid = uuid.safeParse(focus);
+    const row = valid.success ? (await pool.query("SELECT id FROM archdioceses WHERE id=$1", [valid.data])).rows[0] : null;
+    // An unknown (e.g. deleted) archdiocese is ignored: the user simply sees every archdiocese.
+    if (row) {
+      req.user.archdiocese_id = row.id;
+      s.archdiocese_id = row.id;
+    }
+  }
+  // The Overseer reads everything and changes nothing.
+  if (readOnlyRole(s.role) && !["GET", "HEAD", "OPTIONS"].includes(req.method) && !/^\/auth\/(logout|password|mfa)/.test(req.path))
+    return next(new HttpError(403, "Overseer accounts are view-only. Ask the super administrator or the archdiocese to make changes."));
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && !superRole(s.role) && !req.path.startsWith("/auth/")) {
+    // A suspended or archived archdiocese is read-only for all its offices and parishes.
+    const own = (
+      await pool.query(
+        "SELECT a.status,a.name FROM archdioceses a WHERE a.id=coalesce($1::uuid,(SELECT archdiocese_id FROM tenants WHERE id=$2::uuid))",
+        [s.archdiocese_id || null, s.tenant_id || null],
+      )
+    ).rows[0];
+    if (own && own.status !== "active")
+      return next(new HttpError(403, `${own.name} is ${own.status} by the super administrator. Records can be viewed but not changed.`));
+  }
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     if (!permittedOrigin(req) || req.get("X-CSRF-Token") !== s.csrf)
       return next(
@@ -639,6 +668,14 @@ api.get("/auth/me", async (req, res) => {
           )
         ).rows[0]?.version || 0,
     ),
+    archdiocese: archdioceseId
+      ? (await pool.query("SELECT id,name,short_name,code,kind,rite,status,head_title,head_name FROM archdioceses WHERE id=$1", [archdioceseId])).rows[0] || null
+      : null,
+    // Super administrator and Overseer: every archdiocese for the top-bar focus switch.
+    archdioceses: superRole(req.user.role)
+      ? (await pool.query("SELECT id,name,short_name,code,status FROM archdioceses WHERE status<>'archived' ORDER BY name")).rows
+      : [],
+    read_only: readOnlyRole(req.user.role),
     csrf: req.csrf,
     test_deployment: testDeployment(),
     mfa_required: requiresMfa(req.user),
@@ -760,6 +797,7 @@ api.use(reportsRouter);
 api.use(clergyRegistryRouter);
 api.use(parishTeamRouter);
 api.use(bookingsRouter);
+api.use(archdiocesesRouter);
 api.use(certificateRouter);
 api.use(catechismRouter);
 function tenant(req: Request) {

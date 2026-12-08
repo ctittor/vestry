@@ -111,7 +111,7 @@ test("forane plans catechesis, parish reports privately, forane reviews and comp
   await login(page, "forane@vestry.example");
   await expect(
     page.getByRole("heading", {
-      name: "St. Mary Forane (demonstration)",
+      name: "St. Mary Forane (Demo – dummy data)",
       exact: true,
     }),
   ).toBeVisible();

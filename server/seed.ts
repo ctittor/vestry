@@ -11,6 +11,8 @@ const password = process.env.SEED_PASSWORD;
 if (!password || password.length < 14)
   throw new Error("Set a private SEED_PASSWORD with at least 14 characters.");
 const passwordHash = await hash(password);
+const DEMO_ARCHDIOCESE = "Demo Archdiocese (dummy data)";
+const DEMO_PARISH = { STMARY: "St. Mary’s Parish (Demo – dummy data)", STJOSEPH: "St. Joseph’s Parish (Demo – dummy data)" };
 // Synthetic archdiocese register of priests and religious, with appointments and one transfer. Idempotent.
 async function seedClergyRegistry() {
   await officeScoped({ role: "platform_admin" }, async (db) => {
@@ -294,18 +296,27 @@ async function seedParishLife(tenantId: string, code: string) {
   });
 }
 try {
+  // The demonstration archdiocese, foranes and parishes are dummy data, labelled so in every list. They are
+  // the first archdiocese created (default_archdiocese()), so every demo login keeps working.
+  await officeScoped({ role: "platform_admin" }, async (db) => {
+    await db.query(
+      `UPDATE archdioceses SET name=$1,short_name='Demo',code='DEMO',notes=$2,source='Synthetic demonstration data'
+        WHERE id=(SELECT id FROM archdioceses ORDER BY created_at LIMIT 1) AND NOT EXISTS(SELECT 1 FROM archdioceses WHERE code='DEMO' AND id<>(SELECT id FROM archdioceses ORDER BY created_at LIMIT 1))`,
+      [DEMO_ARCHDIOCESE, "Dummy content for demonstration and training. Delete before going live."],
+    );
+  });
   const demoForanes = await officeScoped(
     { role: "platform_admin" },
     async (db) => {
       const items = [];
       for (const [code, name] of [
-        ["DEMO-MARY", "St. Mary Forane (demonstration)"],
-        ["DEMO-JOSEPH", "St. Joseph Forane (demonstration)"],
+        ["DEMO-MARY", "St. Mary Forane (Demo – dummy data)"],
+        ["DEMO-JOSEPH", "St. Joseph Forane (Demo – dummy data)"],
       ]) {
         const arch = (await db.query("SELECT default_archdiocese() AS id"))
           .rows[0].id;
         await db.query(
-          "INSERT INTO foranes(archdiocese_id,name,code,vicar_name) VALUES($1,$2,$3,'Synthetic Forane Vicar') ON CONFLICT(archdiocese_id,code) DO NOTHING",
+          "INSERT INTO foranes(archdiocese_id,name,code,vicar_name) VALUES($1,$2,$3,'Synthetic Forane Vicar') ON CONFLICT(archdiocese_id,code) DO UPDATE SET name=excluded.name",
           [arch, name, code],
         );
         items.push(
@@ -337,8 +348,8 @@ try {
       );
   });
   for (const [code, name] of [
-    ["STMARY", "St. Mary’s Parish"],
-    ["STJOSEPH", "St. Joseph’s Parish"],
+    ["STMARY", DEMO_PARISH.STMARY],
+    ["STJOSEPH", DEMO_PARISH.STJOSEPH],
   ]) {
     const {
       rows: [t],
@@ -544,6 +555,10 @@ try {
     [passwordHash],
   );
   await pool.query(
+    "INSERT INTO users(email,name,role,password_hash) VALUES('overseer@vestry.example','Synthetic overseer (view only)','overseer',$1) ON CONFLICT(email) DO NOTHING",
+    [passwordHash],
+  );
+  await pool.query(
     "INSERT INTO users(email,name,role,archdiocese_id,password_hash) VALUES('archdiocese@vestry.example','Synthetic archdiocese administrator','archdiocese_admin',default_archdiocese(),$1) ON CONFLICT(email) DO NOTHING",
     [passwordHash],
   );
@@ -590,6 +605,14 @@ try {
         [activity.id, f.id, f.archdiocese_id],
       );
     });
+  }
+  // Real church directory (Thrissur, Irinjalakuda, Ernakulam-Angamaly). Skip with SEED_SKIP_DIRECTORY=1.
+  if (!process.env.SEED_SKIP_DIRECTORY) {
+    const { loadDirectories, seedDirectory } = await import("./seed-directory.js");
+    for (const d of loadDirectories()) {
+      const c = await seedDirectory(d);
+      console.log(`Directory: ${d.archdiocese.name} – ${c.parishes} parishes, ${c.foranes} foranes.`);
+    }
   }
   if (process.env.BOOTSTRAP_EMAIL && process.env.BOOTSTRAP_PASSWORD) {
     if (process.env.BOOTSTRAP_PASSWORD.length < 14)

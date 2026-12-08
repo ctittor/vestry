@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { hash } from "@node-rs/argon2";
 import { pool, scoped, audit } from "./db.js";
-import { allowed, centralRole, token, digest, roles, staffAdjustable } from "./security.js";
+import { allowed, centralRole, token, digest, roles, staffAdjustable, superRole } from "./security.js";
 import { deliverToken } from "./mail.js";
 
 const router = Router();
@@ -21,21 +21,25 @@ router.get("/archdiocese/overview", async (req, res) => {
     req.user.forane_id || null,
   ];
   const filter =
-    "WHERE ($1::uuid IS NULL OR archdiocese_id=$1) AND (name ILIKE $2 OR code ILIKE $2) AND ($3::uuid IS NULL OR forane_id=$3)";
+    "WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND (t.name ILIKE $2 OR t.code ILIKE $2 OR t.place ILIKE $2) AND ($3::uuid IS NULL OR t.forane_id=$3)";
   const total = Number(
-    (await pool.query(`SELECT count(*) FROM tenants ${filter}`, params)).rows[0]
+    (await pool.query(`SELECT count(*) FROM tenants t ${filter}`, params)).rows[0]
       .count,
   );
+  // Real directory parishes carry their source and any placeholder hint in settings.directory.
   const parishes = (
     await pool.query(
-      `SELECT id,name,code,status,forane_id,archdiocese_id FROM tenants ${filter} ORDER BY name,id LIMIT 25 OFFSET $4`,
+      `SELECT t.id,t.name,t.code,t.status,t.forane_id,t.archdiocese_id,t.place,
+         coalesce(a.short_name,a.name) AS archdiocese,
+         t.settings->'directory'->>'hint' AS directory_hint,t.settings->'directory'->>'source' AS directory_source
+       FROM tenants t JOIN archdioceses a ON a.id=t.archdiocese_id ${filter} ORDER BY t.name,t.id LIMIT 25 OFFSET $4`,
       [...params, (page - 1) * 25],
     )
   ).rows;
-  const items = [];
-  for (const parish of parishes)
-    items.push(
-      await scoped(parish.id, async (db) => ({
+  // Counts are read inside each parish's own RLS scope; the 25 small reads run concurrently.
+  const items = await Promise.all(
+    parishes.map((parish) =>
+      scoped(parish.id, async (db) => ({
         ...parish,
         ...(
           await db.query(
@@ -50,20 +54,22 @@ router.get("/archdiocese/overview", async (req, res) => {
           )
         ).rows[0],
       })),
-    );
+    ),
+  );
   res.json({ items, total, page, limit: 25 });
 });
 router.get("/archdiocese/users", async (req, res) => {
-  if (req.user.role !== "platform_admin")
+  if (!superRole(req.user.role))
     fail(403, "Super administrator required.");
   res.json({
     items: (
       await pool.query(
-        "SELECT u.id,u.name,u.email,u.role,u.archdiocese_id,a.name AS archdiocese,u.active,u.mfa_enabled,u.permissions,u.denied_permissions FROM users u LEFT JOIN archdioceses a ON a.id=u.archdiocese_id WHERE u.role IN ('platform_admin','archdiocese_admin','archdiocese_staff') ORDER BY (u.role='platform_admin') DESC,(u.role='archdiocese_admin') DESC,u.name",
+        "SELECT u.id,u.name,u.email,u.role,u.archdiocese_id,a.name AS archdiocese,u.active,u.mfa_enabled,u.permissions,u.denied_permissions FROM users u LEFT JOIN archdioceses a ON a.id=u.archdiocese_id WHERE u.role IN ('platform_admin','overseer','archdiocese_admin','archdiocese_staff') AND ($1::uuid IS NULL OR u.archdiocese_id=$1 OR u.role IN ('platform_admin','overseer')) ORDER BY (u.role='platform_admin') DESC,(u.role='overseer') DESC,(u.role='archdiocese_admin') DESC,u.name",
+        [req.user.archdiocese_id || null],
       )
     ).rows,
     archdioceses: (
-      await pool.query("SELECT id,name FROM archdioceses ORDER BY name")
+      await pool.query("SELECT id,name FROM archdioceses WHERE status<>'archived' ORDER BY name")
     ).rows,
     staff_defaults: roles.archdiocese_staff,
     staff_adjustable: staffAdjustable,
@@ -76,18 +82,21 @@ router.post("/archdiocese/users", async (req, res) => {
     .object({
       name: z.string().trim().min(1).max(200),
       email: z.email(),
-      archdiocese_id: uuid,
-      role: z.enum(["archdiocese_admin", "archdiocese_staff"]).default("archdiocese_admin"),
+      archdiocese_id: uuid.optional(),
+      role: z.enum(["archdiocese_admin", "archdiocese_staff", "overseer"]).default("archdiocese_admin"),
       password: z.string().min(14).max(200),
     })
     .parse(req.body);
+  // Overseers see every archdiocese; archdiocese accounts belong to one.
+  if (v.role !== "overseer" && !v.archdiocese_id) fail(400, "Choose the archdiocese for this account.");
+  const archdioceseId = v.role === "overseer" ? null : v.archdiocese_id;
   const passwordHash = await hash(v.password);
   const row = await scoped("", async (db) => {
     const result = (
       await db.query(
         // New office staff choose their own password at first sign-in.
         "INSERT INTO users(name,email,role,archdiocese_id,password_hash,must_change_password) VALUES($1,lower($2),$3,$4,$5,$6) RETURNING id,name,email,role",
-        [v.name, v.email, v.role, v.archdiocese_id, passwordHash, v.role === "archdiocese_staff"],
+        [v.name, v.email, v.role, archdioceseId, passwordHash, v.role !== "archdiocese_admin"],
       )
     ).rows[0];
     await db.query(
@@ -113,7 +122,7 @@ router.patch("/archdiocese/users/:id", async (req, res) => {
   const active = v.active;
   const row = await scoped("", async (db) => {
     const current = (
-      await db.query("SELECT id,role,active FROM users WHERE id=$1 AND role IN ('archdiocese_admin','archdiocese_staff')", [uuid.parse(req.params.id)])
+      await db.query("SELECT id,role,active FROM users WHERE id=$1 AND role IN ('archdiocese_admin','archdiocese_staff','overseer')", [uuid.parse(req.params.id)])
     ).rows[0];
     if (!current) fail(404, "Archdiocese account not found.");
     if ((v.permissions || v.denied_permissions) && current.role !== "archdiocese_staff")

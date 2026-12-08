@@ -2,6 +2,25 @@ import { trackRequest } from "./motion";
 export let csrf = "";
 let parishId = "";
 let changeReason = "";
+// Super administrator and Overseer: the archdiocese in focus ("" = all archdioceses), kept across reloads.
+const focusKey = "vestry.archdiocese";
+let archdioceseFocus = (() => {
+  try {
+    return (typeof localStorage !== "undefined" && localStorage.getItem(focusKey)) || "";
+  } catch {
+    return "";
+  }
+})();
+export const getArchdioceseFocus = () => archdioceseFocus;
+export const setArchdioceseFocus = (id: string) => {
+  archdioceseFocus = id;
+  try {
+    if (id) localStorage.setItem(focusKey, id);
+    else localStorage.removeItem(focusKey);
+  } catch {
+    /* storage unavailable: focus lasts for this page only */
+  }
+};
 export const setParish = (id: string) => {
   parishId = id;
 };
@@ -23,6 +42,7 @@ export async function api(path: string, options: RequestInit = {}) {
       ...(!form ? { "Content-Type": "application/json" } : {}),
       "X-CSRF-Token": csrf,
       ...(parishId ? { "X-Parish-Id": parishId } : {}),
+      ...(archdioceseFocus ? { "X-Archdiocese-Id": archdioceseFocus } : {}),
       ...(changeReason ? { "X-Change-Reason": changeReason } : {}),
       ...options.headers,
     },

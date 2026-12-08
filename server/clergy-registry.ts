@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { pool, audit, type DB } from "./db.js";
 import { officeScoped } from "./hierarchy.js";
-import { allowed, centralRole } from "./security.js";
+import { allowed, centralRole, superRole } from "./security.js";
 import { clergyKinds, assignmentRoles, parishClergyRole, registryStatuses } from "../shared/clergy-registry.js";
 
 /*
@@ -27,8 +27,9 @@ function need(req: Request, permission: string) {
     fail(403, "The archdiocese register is kept by the archdiocese office.");
 }
 async function archdioceseOf(req: Request, requested?: unknown) {
-  if (req.user.role === "platform_admin") {
+  if (superRole(req.user.role)) {
     if (requested) return uuid.parse(requested);
+    if (req.user.archdiocese_id) return req.user.archdiocese_id;
     // The super administrator starts with the first archdiocese and can switch in the page.
     return (await pool.query("SELECT default_archdiocese() AS id")).rows[0].id as string;
   }
@@ -122,7 +123,7 @@ router.get("/clergy-registry", async (req, res) => {
   );
   res.json({
     ...out,
-    archdioceses: req.user.role === "platform_admin" ? (await pool.query("SELECT id,name FROM archdioceses ORDER BY created_at")).rows : [],
+    archdioceses: superRole(req.user.role) && !req.user.archdiocese_id ? (await pool.query("SELECT id,name FROM archdioceses WHERE status<>'archived' ORDER BY name")).rows : [],
     page: q.page,
     limit: 50,
     archdiocese_id: aid,

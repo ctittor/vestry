@@ -4,6 +4,7 @@
  */
 export type GuideRole =
   | "platform_admin"
+  | "overseer"
   | "archdiocese_admin"
   | "archdiocese_staff"
   | "forane_admin"
@@ -19,6 +20,7 @@ export type GuideRole =
 
 export const roleGuideLabels: Record<GuideRole, { label: string; summary: string }> = {
   platform_admin: { label: "Super administrator", summary: "Runs the whole system: every archdiocese, parish and account, plus data management." },
+  overseer: { label: "Overseer (view only)", summary: "Sees everything entered by every archdiocese, forane, parish, sub-parish and unit, without any power to add, edit or delete." },
   archdiocese_admin: { label: "Archdiocese administrator", summary: "Oversees all parishes of the archdiocese, chooses certificate templates and controls access." },
   archdiocese_staff: { label: "Archdiocese office staff", summary: "Enters churches, foranes, priests and religious and other details for the archdiocese, with the access the super administrator allows." },
   forane_admin: { label: "Forane administrator", summary: "Oversees the parishes of one forane and coordinates forane activities." },
@@ -49,6 +51,50 @@ const parishStaff: GuideRole[] = ["admin", "priest", "secretary", "clerk"];
 const central: GuideRole[] = ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"];
 
 export const guides: Guide[] = [
+  {
+    id: "archdioceses",
+    title: "Add an archdiocese and switch between archdioceses",
+    summary: "The super administrator runs any number of archdioceses, eparchies or dioceses in one system.",
+    module: "Archdioceses",
+    page: "Archdioceses",
+    roles: ["platform_admin"],
+    steps: [
+      { title: "Open Archdioceses", detail: "With no parish open, choose Archdioceses at the top of the menu. Each card shows the archdiocese, its head, cathedral, contact details and counts of foranes, parishes, clergy and members." },
+      { title: "Add an archdiocese", detail: "Choose Add archdiocese. Enter the name, a short code (for example TCR), the kind (archdiocese, archeparchy, eparchy…), the rite and the head. Optionally create its first administrator: they must choose a new password at first sign-in." },
+      { title: "Work inside one archdiocese", detail: "Use the archdiocese switch in the top bar (or Open on a card). Every list, dashboard, report and register then shows that archdiocese only. Choose All archdioceses to see everything again." },
+      { title: "Suspend, archive or delete", detail: "Suspend stops all changes by that archdiocese's offices and parishes while keeping their records readable. Archive is allowed once it has no live parishes. Delete is possible only for an empty archdiocese." },
+    ],
+    tip: "Every change asks for a reason and is kept in the security history.",
+  },
+  {
+    id: "overseer",
+    title: "Look at everything as the Overseer",
+    summary: "A view-only account between the super administrator and the archdioceses.",
+    module: "Archdioceses",
+    page: "Archdioceses",
+    roles: ["overseer", "platform_admin"],
+    steps: [
+      { title: "Choose an archdiocese", detail: "Use the archdiocese switch in the top bar, or Open on an archdiocese card. Choose All archdioceses to compare them." },
+      { title: "Open any parish", detail: "In the Parish directory choose Open parish to see its members, registers, bookings, catechism, clergy and calendar exactly as the parish does." },
+      { title: "Read, download, report", detail: "Reports and downloads work as for other central users. A View only banner is always shown, and Vestry refuses any attempt to add, edit or delete." },
+      { title: "Create an Overseer (super administrator)", detail: "In Parish directory → Archdiocese access choose Add archdiocese user and the role Overseer (view only). The Overseer is not tied to any archdiocese." },
+    ],
+  },
+  {
+    id: "church-directory-data",
+    title: "Use the real church directory",
+    summary: "Parishes of Thrissur, Irinjalakuda and Ernakulam-Angamaly come from each archdiocese's public directory.",
+    module: "Parish directory",
+    page: "Parish directory",
+    roles: ["platform_admin", "overseer", "archdiocese_admin", "archdiocese_staff", "forane_admin", "admin", "priest", "secretary"],
+    steps: [
+      { title: "What is real", detail: "Archdiocese profiles, foranes and forane vicars, parish names and places, and – for Thrissur – each parish's vicar, assistant vicars, phone, e-mail, families, units and weekly Mass timings." },
+      { title: "What is dummy", detail: "Where an archdiocese does not publish a detail, the parish shows a yellow Source gap note. Missing Mass timings get one placeholder titled [Dummy] Sunday Holy Qurbana. Replace it in the Parish calendar and delete the placeholder." },
+      { title: "Titular feasts", detail: "Each church's feast is set on the liturgical day of its patron. If the parish keeps it on another Sunday, edit the date in the Parish calendar." },
+      { title: "Members stay private", detail: "No member, family or sacramental record comes from the internet. Each parish enters its own; the demo parishes keep synthetic records marked Demo – dummy data." },
+    ],
+    tip: "The source page of every parish is shown on its dashboard, so details can be checked and updated.",
+  },
   {
     id: "first-sign-in",
     title: "Sign in and secure your account",

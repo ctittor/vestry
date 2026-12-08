@@ -3,7 +3,7 @@ import { z } from "zod";
 import PDFDocument from "pdfkit";
 import { pool, scoped, audit, type DB } from "./db.js";
 import { officeScoped } from "./hierarchy.js";
-import { allowed, centralRole } from "./security.js";
+import { allowed, centralRole, superRole } from "./security.js";
 import { moduleEnabled, type Policy } from "../shared/access.js";
 import { buildXlsx, type XlsxColumn } from "./xlsx.js";
 import { financialYear, paymentModeLabels, categoryLabels, detailFields, type DetailField } from "../shared/bookings.js";
@@ -913,27 +913,22 @@ const reports: Report[] = [
       const parishes = (
         await pool.query(
           `SELECT t.id,t.name,t.code,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
-           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 1000`,
+           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
         )
       ).rows;
-      const rows = [];
-      for (const p of parishes)
-        rows.push(
-          await scoped(p.id, async (db) => ({
-            forane: p.forane,
-            name: p.name,
-            code: p.code,
-            ...(
-              await db.query(
-                `SELECT (SELECT count(*)::int FROM parish_units) AS units,(SELECT count(*)::int FROM households) AS households,
-                   (SELECT count(*)::int FROM persons WHERE merged_into IS NULL) AS members,(SELECT count(*)::int FROM entries) AS entries,
-                   (SELECT count(*)::int FROM certificate_issues) AS certificates,(SELECT count(*)::int FROM users WHERE tenant_id=$1) AS staff`,
-                [p.id],
-              )
-            ).rows[0],
-          })),
-        );
+      // One query for every parish in scope (migration 024) instead of one transaction per parish.
+      const stats = new Map(
+        (await _db.query("SELECT * FROM parish_statistics($1,$2)", [req.user.archdiocese_id || null, req.user.forane_id || null])).rows.map(
+          (r: Record<string, any>) => [r.tenant_id as string, r],
+        ),
+      );
+      const rows = parishes
+        .filter((p) => stats.has(p.id))
+        .map((p) => {
+          const { tenant_id: _id, ...counts } = stats.get(p.id)!;
+          return { forane: p.forane, name: p.name, code: p.code, ...counts };
+        });
       return {
         rows,
         summary: [
@@ -964,14 +959,14 @@ const reports: Report[] = [
       const parishes = (
         await pool.query(
           `SELECT t.id,t.name,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
-           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 1000`,
+           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
         )
       ).rows;
-      const rows = [];
-      for (const p of parishes)
-        rows.push(
-          await scoped(p.id, async (db) => ({
+      // Each parish is read in its own RLS scope; the reads run concurrently (the pool limits parallelism).
+      const rows = await Promise.all(
+        parishes.map((p) =>
+          scoped(p.id, async (db) => ({
             forane: p.forane,
             name: p.name,
             ...(
@@ -981,7 +976,8 @@ const reports: Report[] = [
                 (SELECT count(*)::int FROM catechism_teachers WHERE status='active') AS teachers`)
             ).rows[0],
           })),
-        );
+        ),
+      );
       return { rows, summary: [{ label: "Parishes", value: rows.length }, { label: "Students", value: total(rows, "students") }, { label: "Teachers", value: total(rows, "teachers") }] };
     },
   },
@@ -1065,22 +1061,24 @@ const reports: Report[] = [
       const parishes = (
         await pool.query(
           `SELECT t.id,t.name,f.name AS forane FROM tenants t LEFT JOIN foranes f ON f.id=t.forane_id
-           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 1000`,
+           WHERE ($1::uuid IS NULL OR t.archdiocese_id=$1) AND ($2::uuid IS NULL OR t.forane_id=$2) AND t.status<>'archived' ORDER BY f.name NULLS LAST,t.name LIMIT 5000`,
           [req.user.archdiocese_id || null, req.user.forane_id || null],
         )
       ).rows;
       const labels: Record<string, string> = { trustee: "Trustees", administrator: "Administrators", office_staff: "Parish office staff", council: "Parish council", committee: "Committees & associations", other: "Other" };
-      const rows: Record<string, unknown>[] = [];
-      for (const parish of parishes)
-        await scoped(parish.id, async (db) => {
-          for (const r of (
-            await db.query(
+      const perParish = await Promise.all(
+        parishes.map((parish) =>
+          scoped(parish.id, async (db) =>
+            (
+              await db.query(
               "SELECT category,position,name,phone,term_end FROM parish_team WHERE status='current' AND ($1::text IS NULL OR category=$1) ORDER BY array_position(ARRAY['trustee','administrator','office_staff','council','committee','other'],category),sort_order,name",
               [p.kind || null],
             )
-          ).rows)
-            rows.push({ forane: parish.forane, parish: parish.name, group: labels[r.category], position: r.position, name: r.name, phone: r.phone, term_end: r.term_end });
-        });
+            ).rows.map((r) => ({ forane: parish.forane, parish: parish.name, group: labels[r.category], position: r.position, name: r.name, phone: r.phone, term_end: r.term_end })),
+          ),
+        ),
+      );
+      const rows: Record<string, unknown>[] = perParish.flat();
       return {
         rows,
         summary: [
@@ -1243,7 +1241,7 @@ async function letterhead(req: Request) {
   }
   const a = req.user.archdiocese_id ? (await pool.query("SELECT name FROM archdioceses WHERE id=$1", [req.user.archdiocese_id])).rows[0] : null;
   const f = req.user.forane_id ? (await pool.query("SELECT name FROM foranes WHERE id=$1", [req.user.forane_id])).rows[0] : null;
-  return { name: f?.name || a?.name || "All archdioceses", lines: [] as string[], org: f ? a?.name || "" : req.user.role === "platform_admin" ? "Super administrator" : "" };
+  return { name: f?.name || a?.name || "All archdioceses", lines: [] as string[], org: f ? a?.name || "" : superRole(req.user.role) ? (req.user.role === "overseer" ? "Overseer (view only)" : "Super administrator") : "" };
 }
 
 router.get("/reports/catalog", (req, res) => {

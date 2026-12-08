@@ -2,7 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { hash } from "@node-rs/argon2";
 import { audit, scoped, changeContext, type DB } from "./db.js";
-import { allowed, centralRole, scopedRole } from "./security.js";
+import { allowed, centralRole, scopedRole, superRole } from "./security.js";
 import { officeScoped, archdioceseRole, visibleParish } from "./hierarchy.js";
 import {
   activityCategories,
@@ -188,7 +188,7 @@ router.get("/foranes", async (req, res) => {
         )
       ).rows,
       archdioceses:
-        req.user.role === "platform_admin"
+        superRole(req.user.role) && !req.user.archdiocese_id
           ? (
               await db.query(
                 "SELECT id,name FROM archdioceses ORDER BY created_at",
@@ -473,16 +473,21 @@ router.get("/foranes/:id/dashboard", async (req, res) => {
     };
   });
   const totals = { units: 0, households: 0, members: 0 };
-  for (const p of result.parishes) {
-    const c = await scoped(
-      p.id,
-      async (db) =>
-        (
-          await db.query(
-            "SELECT (SELECT count(*)::int FROM parish_units) AS units,(SELECT count(*)::int FROM households) AS households,(SELECT count(*)::int FROM persons) AS members",
-          )
-        ).rows[0],
-    );
+  const perParish = await Promise.all(
+    result.parishes.map((p: Record<string, any>) =>
+      scoped(
+        p.id,
+        async (db) =>
+          (
+            await db.query(
+              "SELECT (SELECT count(*)::int FROM parish_units) AS units,(SELECT count(*)::int FROM households) AS households,(SELECT count(*)::int FROM persons) AS members",
+            )
+          ).rows[0],
+      ),
+    ),
+  );
+  for (const [i, p] of result.parishes.entries()) {
+    const c = perParish[i];
     Object.assign(p, c);
     for (const key of Object.keys(totals) as (keyof typeof totals)[])
       totals[key] += c[key];

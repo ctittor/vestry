@@ -54,6 +54,7 @@ test("archdiocese sees each church's trustees and staff", async ({ page }) => {
   await accessible(page);
   await dialog.getByRole("button", { name: "Close dialog" }).click();
   await nav(page, "Church directory").click();
+  await page.getByLabel("Search church directory").fill("St. Mary’s Parish (Demo");
   await page.locator(".church-directory-body", { hasText: /St\. Mary.s Parish/ }).first().getByRole("button", { name: "Church details & buildings" }).click();
   await expect(page.locator(".church-team .team-view-group").first()).toBeVisible();
   expect(errors).toEqual([]);

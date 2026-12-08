@@ -28,6 +28,7 @@ import {
 } from "./api";
 import { ageGroups } from "../shared/directory";
 import { useApp } from "./ui";
+const PAGE = 48;
 import { ParishTeamView } from "./parish-team";
 export function useDirectoryData(path: string, revision = 0) {
   const [data, setData] = useState<Row | null>(null),
@@ -777,11 +778,14 @@ export function ChurchDirectory({
     [place, setPlace] = useState(""),
     [forane, setForane] = useState(""),
     [parish, setParishFilter] = useState(""),
-    [active, setActive] = useState<Row | null>(null);
+    [active, setActive] = useState<Row | null>(null),
+    [shown, setShown] = useState(PAGE);
   const { data, error, loading } = useDirectoryData(
     "/directory/churches",
     revision,
   );
+  // Hundreds of churches: render them a page at a time (each card loads a photo).
+  useEffect(() => setShown(PAGE), [query, kind, state, place, forane, parish]);
   const items: Row[] = data?.items || [];
   const filtered = items.filter(
     (c) =>
@@ -917,7 +921,7 @@ export function ChurchDirectory({
         <div className="loading">Loading directory...</div>
       ) : (
         <div className="church-directory-grid">
-          {filtered.map((c) => (
+          {filtered.slice(0, shown).map((c) => (
             <article className="panel church-directory-card" key={c.id}>
               <IdentityPhoto
                 kind={c.kind}
@@ -960,6 +964,13 @@ export function ChurchDirectory({
               </div>
             </article>
           ))}
+        </div>
+      )}
+      {!loading && filtered.length > shown && (
+        <div className="show-more">
+          <button className="button secondary" onClick={() => setShown((n) => n + PAGE)}>
+            Show more ({filtered.length - shown} more)
+          </button>
         </div>
       )}
       {!loading && !filtered.length && (

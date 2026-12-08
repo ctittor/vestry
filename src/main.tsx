@@ -69,6 +69,8 @@ import {
   Handshake,
   ReceiptText,
   Printer,
+  Landmark,
+  Eye,
 } from "lucide-react";
 import {
   api,
@@ -111,8 +113,11 @@ const Bookings = lazyNamed(() => import("./bookings"), "Bookings");
 const BookingsWidget = lazyNamed(() => import("./bookings"), "BookingsWidget");
 const CentralBookings = lazyNamed(() => import("./bookings"), "CentralBookings");
 const PrinterSettings = lazyNamed(() => import("./bookings"), "PrinterSettings");
+const Archdioceses = lazyNamed(() => import("./archdioceses"), "Archdioceses");
+const ArchdioceseSwitch = lazyNamed(() => import("./archdioceses"), "ArchdioceseSwitch");
 export const roleLabels: Record<string, string> = {
   platform_admin: "Super administrator",
+  overseer: "Overseer (view only)",
   archdiocese_admin: "Archdiocese administrator",
   archdiocese_staff: "Archdiocese office staff",
   forane_admin: "Forane administrator",
@@ -391,9 +396,10 @@ function App() {
           ? session.user.permissions.includes("members.view") &&
             !["unit_president", "catechism_head", "catechism_teacher"].includes(session.user.role)
           : session.user.permissions.includes(p),
-    platform = ["platform_admin", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(
+    platform = ["platform_admin", "overseer", "archdiocese_admin", "archdiocese_staff", "forane_admin"].includes(
       session.user.role,
     ),
+    superUser = ["platform_admin", "overseer"].includes(session.user.role),
     current = session.mfa_required || session.must_change_password
       ? "My account"
       : platform &&
@@ -414,10 +420,13 @@ function App() {
             "Priests & religious",
             "Bookings & receipts",
             "Receipt printers",
+            "Archdioceses",
           ].filter((p) =>
             ["Certificate templates", "Access control"].includes(p)
               ? ["platform_admin", "archdiocese_admin"].includes(session.user.role)
-              : p === "Data management" || p === "Receipt printers"
+              : p === "Archdioceses" || p === "Receipt printers"
+                ? superUser
+              : p === "Data management"
                 ? session.user.role === "platform_admin"
                 : p === "Priests & religious"
                   ? session.user.permissions.includes("clergy_registry.view")
@@ -448,9 +457,10 @@ function App() {
         ["Platform", "Reports", "Catechism", "Forane activities"].includes(name) ||
         (name === "Priests & religious" && session.user.permissions.includes("clergy_registry.view")) ||
         (name === "Foranes" && session.user.role !== "forane_admin") ||
-        (["Certificate templates", "Access control"].includes(name) && session.user.role !== "forane_admin") ||
+        (["Certificate templates", "Access control"].includes(name) && ["platform_admin", "archdiocese_admin", "archdiocese_staff"].includes(session.user.role)) ||
+        (["Archdioceses", "Receipt printers"].includes(name) && superUser) ||
         (name === "Bookings & receipts" && session.user.permissions.includes("bookings.view")) ||
-        (["Data management", "Receipt printers"].includes(name) && session.user.role === "platform_admin")
+        (name === "Data management" && session.user.role === "platform_admin")
       );
     if (name === "Approvals") return can("registers.approve");
     return navGroups.some((g) => g.items.some(([n, p]) => n === name && can(p) && moduleOn(n)));
@@ -487,20 +497,32 @@ function App() {
               <strong>
                 {session.tenant?.name ||
                   session.forane?.name ||
-                  "Archdiocese office"}
+                  session.archdiocese?.short_name ||
+                  session.archdiocese?.name ||
+                  (superUser ? "All archdioceses" : "Archdiocese office")}
               </strong>
               <span>
                 {session.tenant
                   ? session.forane?.name || "Parish workspace"
                   : session.user.role === "forane_admin"
                     ? "Forane office"
-                    : "Central administration"}
+                    : session.user.role === "overseer"
+                      ? "Overseer · view only"
+                      : superUser
+                        ? "Super administration"
+                        : "Archdiocese office"}
               </span>
             </div>
             <LockKeyhole size={14} />
           </div>
           <nav aria-label="Main navigation">
             <NavGlider active={current} />
+            {superUser && !session.tenant && (
+              <button className={"nav-item " + (current === "Archdioceses" ? "active" : "")} onClick={() => (setParish(""), refresh(), navigate("Archdioceses"))}>
+                <Landmark size={19} />
+                Archdioceses
+              </button>
+            )}
             {platform && (
               <button
                 className={
@@ -602,7 +624,7 @@ function App() {
                 Bookings &amp; receipts
               </button>
             )}
-            {session.user.role === "platform_admin" && !session.tenant && (
+            {superUser && !session.tenant && (
               <button className={"nav-item " + (current === "Receipt printers" ? "active" : "")} onClick={() => navigate("Receipt printers")}>
                 <Printer size={19} />
                 Receipt printers
@@ -706,6 +728,11 @@ function App() {
               </span>
             </div>
             <div className="topbar-actions">
+              {superUser && (
+                <React.Suspense fallback={null}>
+                  <ArchdioceseSwitch />
+                </React.Suspense>
+              )}
               <button
                 aria-label="Search parish records"
                 className="search-trigger"
@@ -760,7 +787,7 @@ function App() {
           <main
             id="main"
             tabIndex={-1}
-            key={current + (session.tenant?.id || "central")}
+            key={current + (session.tenant?.id || "central") + (session.archdiocese?.id || "")}
             className="page-enter"
           >
             <React.Suspense fallback={<Loading />}>
@@ -780,6 +807,8 @@ function App() {
               platform && !session.tenant ? <CentralBookings /> : <Bookings />
             ) : current === "Receipt printers" ? (
               <PrinterSettings />
+            ) : current === "Archdioceses" ? (
+              <Archdioceses />
             ) : current === "Catechism" ? (
               <Catechism />
             ) : current === "Overview" ? (
@@ -903,6 +932,44 @@ function ChurchIllustration() {
     </svg>
   );
 }
+/** Facts loaded from the archdiocese's public directory, with the source and any placeholder (dummy) hint. */
+function DirectoryProfile({ tenant }: { tenant?: Row | null }) {
+  const d = tenant?.settings?.directory;
+  if (!d) return null;
+  const facts = [
+    d.established && `Established ${d.established}`,
+    d.families && `${fmt(d.families)} families`,
+    d.units && `${fmt(d.units)} family units`,
+    d.forane_church && "Forane church",
+    d.filial && "Filial church / chapel",
+  ].filter(Boolean);
+  const href = /^https?:\/\//.test(d.source || "") ? d.source : "";
+  return (
+    <section className={"notice directory-profile" + (d.hint ? " warn" : "")} aria-label="Directory profile">
+      <div>
+        <strong>From the archdiocese directory</strong>
+        {facts.length > 0 && <span> · {facts.join(" · ")}</span>}
+        <div className="muted">
+          Source:{" "}
+          {href ? (
+            <a href={href} target="_blank" rel="noreferrer noopener">
+              {href.replace(/^https?:\/\/(www\.)?/, "")}
+            </a>
+          ) : (
+            d.source
+          )}
+          {d.fetched ? `, read ${d.fetched}` : ""}. Members, families and registers are entered by the parish.
+        </div>
+        {d.hint && (
+          <div>
+            <strong>Dummy content:</strong> {d.hint.replace("masses", "Mass timings").replace("forane", "forane assignment")} Replace them in the
+            Parish calendar when the parish confirms the details.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
   const { data, error, loading } = useData("/dashboard"),
     { session, navigate, can } = useApp();
@@ -932,6 +999,7 @@ function Dashboard({ onEntry }: { onEntry: (id: string) => void }) {
           }).format(new Date())}
         </div>
       </div>
+      <DirectoryProfile tenant={session.tenant} />
       <section className="hero-banner">
         <span className="glow-orb" aria-hidden="true" />
         <span className="sparkles" aria-hidden="true">
@@ -6458,6 +6526,18 @@ function OversightBanner() {
   useEffect(() => {
     setChangeReason(reason);
   }, [reason]);
+  if (session.read_only)
+    return (
+      <section className="oversight-banner read-only" aria-label="View-only access">
+        <Eye size={22} />
+        <div>
+          <strong>
+            View only{session.tenant ? ": " + session.tenant.name : session.archdiocese ? ": " + session.archdiocese.name : ": all archdioceses"}
+          </strong>
+          <p>As Overseer you can see every record, report and dashboard. Nothing can be changed or deleted from this account.</p>
+        </div>
+      </section>
+    );
   return (
     <section className="oversight-banner" aria-label="Central oversight">
       <ShieldCheck size={22} />
@@ -6467,7 +6547,11 @@ function OversightBanner() {
             ? "Managing: " + session.tenant.name
             : session.user.role === "forane_admin"
               ? "Forane oversight"
-              : "Archdiocese oversight"}
+              : session.archdiocese
+                ? session.archdiocese.name
+                : session.user.role === "platform_admin"
+                  ? "All archdioceses"
+                  : "Archdiocese oversight"}
         </strong>
         <p>
           Central changes are audited. Parish staff and configured contacts
@@ -6502,14 +6586,20 @@ function Platform() {
         title={
           session.user.role === "forane_admin"
             ? "Your forane. Every parish."
-            : "One archdiocese. Every community."
+            : session.archdiocese
+              ? session.archdiocese.name + ". Every community."
+              : ["platform_admin", "overseer"].includes(session.user.role)
+                ? "Every archdiocese. Every community."
+                : "One archdiocese. Every community."
         }
         description="Oversee parishes, units, households and members. Open a parish to manage its complete workspace."
         action={
-          <Button className="primary" onClick={() => setCreate(true)}>
-            <Plus size={17} />
-            Add parish
-          </Button>
+          !session.read_only && (
+            <Button className="primary" onClick={() => setCreate(true)}>
+              <Plus size={17} />
+              Add parish
+            </Button>
+          )
         }
       />
       <ErrorBox error={error || err} />
@@ -6539,7 +6629,7 @@ function Platform() {
               setQuery(e.target.value);
               setPage(1);
             }}
-            placeholder="Search name or parish code"
+            placeholder="Search name, place or parish code"
           />
         </Field>
       </div>
@@ -6564,7 +6654,14 @@ function Platform() {
                     <strong>{t.name}</strong>
                     <div className="muted">
                       {t.code} / {t.staff} staff
+                      {t.place ? ` / ${t.place}` : ""}
+                      {!session.archdiocese && t.archdiocese ? ` / ${t.archdiocese}` : ""}
                     </div>
+                    {t.directory_hint && (
+                      <small className="dummy-hint" title={t.directory_hint}>
+                        Source gap: {t.directory_hint.replace(/^Not published by the source: /, "").replace(/\. Placeholder.*$/, "").replace("masses", "Mass timings (dummy placeholder)")} to be confirmed
+                      </small>
+                    )}
                     {(t.unassigned_households > 0 ||
                       t.unassigned_members > 0) && (
                       <small>
@@ -6579,6 +6676,7 @@ function Platform() {
                     ) : (
                       <select
                         aria-label={"Forane of " + t.name}
+                        disabled={session.read_only}
                         value={t.forane_id || ""}
                         onChange={async (e) => {
                           if (!e.target.value) return;
@@ -6617,6 +6715,7 @@ function Platform() {
                   <td>
                     <select
                       aria-label={"Status of " + t.name}
+                      disabled={session.read_only}
                       value={t.status}
                       onChange={async (e) => {
                         try {
@@ -6838,6 +6937,7 @@ function CentralAccountForm({ archdioceses, onClose, onSaved }: { archdioceses: 
           {[
             ["archdiocese_staff", "Office staff"],
             ["archdiocese_admin", "Administrator"],
+            ["overseer", "Overseer (view only)"],
           ].map(([k, label]) => (
             <button key={k} type="button" role="radio" aria-checked={v.role === k} className={v.role === k ? "selected" : ""} onClick={() => setV({ ...v, role: k })}>
               {label}
@@ -6845,7 +6945,9 @@ function CentralAccountForm({ archdioceses, onClose, onSaved }: { archdioceses: 
           ))}
         </div>
         <p className="muted small-print">
-          {v.role === "archdiocese_staff"
+          {v.role === "overseer"
+            ? "Overseers sit between you and the archdioceses: they see every archdiocese, forane, parish, sub-parish, unit and record, and can change or delete nothing. They choose their own password at first sign-in."
+            : v.role === "archdiocese_staff"
             ? "Office staff enter churches, foranes, priests and religious and other details for the archdiocese. They cannot delete or archive records, approve sacraments or manage logins unless you allow it."
             : "Administrators oversee every parish of the archdiocese, choose certificate templates and control access."}
         </p>
@@ -6856,7 +6958,7 @@ function CentralAccountForm({ archdioceses, onClose, onSaved }: { archdioceses: 
           <Field label="Login email">
             <input required type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />
           </Field>
-          <Field label="Archdiocese">
+          {v.role !== "overseer" && <Field label="Archdiocese">
             <select value={v.archdiocese_id} onChange={(e) => setV({ ...v, archdiocese_id: e.target.value })}>
               {archdioceses.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -6864,7 +6966,7 @@ function CentralAccountForm({ archdioceses, onClose, onSaved }: { archdioceses: 
                 </option>
               ))}
             </select>
-          </Field>
+          </Field>}
           <Field label="Initial password (14+ characters)" hint={v.role === "archdiocese_staff" ? "Office staff choose their own password at first sign-in." : "Share it privately; they can change it in My account."}>
             <input required type="password" minLength={14} autoComplete="new-password" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
           </Field>
